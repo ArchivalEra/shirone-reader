@@ -30,6 +30,7 @@
 
 # ---- questions ----
 !/questions/01-example.md
+!/questions/02-external-agent-bridge.md
 
 # ---- local hooks & gates ----
 !/reflect-local/check_whitelist.py
