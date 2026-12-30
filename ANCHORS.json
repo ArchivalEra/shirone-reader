@@ -10,7 +10,8 @@
     "secrets.json": "c7ed659a683c9d38be547b1cf0ef9ac173126dcee7a01cdd752408b5d68e8eac"
   },
   "questions": {
-    "questions/01-example.md": "503052d761597bcf6bd8adab1c18fc97d0859b1c7373463d43e2b3149e46a72e"
+    "questions/01-example.md": "503052d761597bcf6bd8adab1c18fc97d0859b1c7373463d43e2b3149e46a72e",
+    "questions/02-external-agent-bridge.md": "97642af9c68f511528b63c072a09a12ee25ddadc74fdfbcd98d75c0daefdaa22"
   },
   "repo": "ArchivalEra/shirone-reader",
   "revoked_ids": [],

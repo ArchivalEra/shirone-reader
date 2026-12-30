@@ -250,3 +250,285 @@ test('tool pages hard-reload on content change while article pages apply SPA upd
   assert.equal(article.stats().spaCalls, 1);
   assert.equal(article.stats().reloaded, 0);
 });
+
+function makePrefsEnv({ shellMode = 'article', slashOwner = '', storage = {}, answers = [], config = {}, lazyLinks = [] } = {}) {
+  const noop = () => {};
+  const attrs = { 'data-theme': '', 'data-mode': '' };
+  const docEl = {
+    lang: 'en',
+    style: { setProperty: noop, removeProperty: noop, getPropertyValue: () => '' },
+    setAttribute: (k, v) => { attrs[k] = String(v); },
+    getAttribute: (k) => attrs[k] ?? '',
+    removeAttribute: (k) => { delete attrs[k]; },
+    classList: { toggle: noop, add: noop, remove: noop, contains: () => false },
+  };
+  let bodyCollapsed = false;
+  const answerBtnAttrs = { 'aria-pressed': 'false' };
+  const answerBtn = {
+    hidden: true,
+    classList: { toggle: noop, add: noop, remove: noop, contains: () => false },
+    setAttribute: (k, v) => { answerBtnAttrs[k] = String(v); },
+    getAttribute: (k) => answerBtnAttrs[k] ?? '',
+    removeAttribute: (k) => { delete answerBtnAttrs[k]; },
+    listeners: {},
+    addEventListener(ev, fn) { (this.listeners[ev] ||= []).push(fn); },
+    click() { (this.listeners.click || []).forEach((fn) => fn()); },
+  };
+  const body = {
+    classList: {
+      toggle: (c, force) => {
+        if (c === 'sidebar-collapsed') bodyCollapsed = force !== undefined ? Boolean(force) : !bodyCollapsed;
+        return bodyCollapsed;
+      },
+      add: (c) => { if (c === 'sidebar-collapsed') bodyCollapsed = true; },
+      remove: (c) => { if (c === 'sidebar-collapsed') bodyCollapsed = false; },
+      contains: (c) => (c === 'sidebar-collapsed' ? bodyCollapsed : false),
+    },
+    style: docEl.style,
+    getAttribute: (k) => (k === 'data-shell-mode' ? shellMode : (k === 'data-slash-owner' ? slashOwner : '')),
+    addEventListener: noop,
+  };
+  const store = { ...storage };
+  const localStorage = {
+    getItem: (k) => (k in store ? store[k] : null),
+    setItem: (k, v) => { store[k] = String(v); },
+    removeItem: (k) => { delete store[k]; },
+  };
+  const doc = {
+    documentElement: docEl,
+    body,
+    head: { appendChild: noop },
+    readyState: 'complete',
+    visibilityState: 'visible',
+    activeElement: null,
+    getElementById: (id) => (id === 'answer-toggle-btn' ? answerBtn : null),
+    querySelector: () => null,
+    querySelectorAll: (sel) => {
+      if (sel === '.article-content details[data-answer]') return answers;
+      if (sel === 'link[data-lazy-font][media="print"]') return lazyLinks;
+      if (sel === 'link[data-lazy-font]') return lazyLinks;
+      return [];
+    },
+    addEventListener: noop,
+  };
+  const win = {
+    SHIRONE_READER_CONFIG: config,
+    innerWidth: 1280,
+    scrollY: 0,
+    pageYOffset: 0,
+    location: { pathname: shellMode === 'tool' ? '/tool/demo/' : '/docs/ch1/', search: '', hash: '', reload: noop },
+    localStorage,
+    sessionStorage: { getItem: () => null, setItem: noop, removeItem: noop },
+    matchMedia: () => ({ matches: false, addEventListener: noop }),
+    getComputedStyle: () => ({ getPropertyValue: () => '', backgroundColor: 'rgb(255, 255, 255)' }),
+    requestAnimationFrame: (fn) => fn(),
+    setTimeout: (fn) => { fn(); return 0; },
+    clearTimeout: noop,
+    scrollTo: noop,
+    addEventListener: noop,
+    document: doc,
+  };
+  win.window = win;
+  const ctx = vm.createContext({
+    ...win,
+    navigator: { clipboard: { writeText: async () => {} } },
+    Set, Array, Math, Number, String, Boolean, Object, Promise, Date, RegExp,
+    console: { error: noop, warn: noop, log: noop },
+  });
+  vm.runInContext(JS, ctx);
+  return { win, attrs, store, answerBtn, answerBtnAttrs, bodyCollapsed: () => bodyCollapsed };
+}
+
+test('CSS paper presets pair data-mode/color-scheme, scope content-visibility to @media screen, and isolate .not-content', () => {
+  for (const preset of ['gray', 'green', 'cream', 'dark']) {
+    assert.match(CORE_CSS, new RegExp(`\\[data-theme="${preset}"\\]`));
+  }
+  assert.match(CORE_CSS, /html\[data-mode="light"\][\s\S]*color-scheme:\s*light/);
+  assert.match(CORE_CSS, /html\[data-mode="dark"\][\s\S]*color-scheme:\s*dark/);
+  assert.match(CORE_CSS, /@media \(prefers-color-scheme: dark\) \{\s*:root:not\(\[data-mode="light"\]\)/);
+  assert.match(CORE_CSS, /html\[prefs-ready\]\[data-reading-width="wide"\]/);
+  assert.match(CORE_CSS, /html\[prefs-ready\]\[data-hide-sidebar="1"\]/);
+  assert.match(CORE_CSS, /html\[prefs-ready\]\[data-hide-toc="1"\]/);
+  assert.match(CORE_CSS, /body\[data-shell-mode="tool"\]\[data-tool-layout="fullscreen"\]/);
+  assert.match(CORE_CSS, /:not\(\.not-content,\s*\.not-content \*\)/);
+
+  // content-visibility: auto must ONLY appear inside @media screen
+  const screenIdx = CORE_CSS.indexOf('@media screen {');
+  const cvIdx = CORE_CSS.indexOf('content-visibility: auto');
+  assert.ok(screenIdx >= 0 && cvIdx > screenIdx);
+  assert.equal(CORE_CSS.indexOf('content-visibility: auto', cvIdx + 1), -1);
+});
+
+test('article and tool modes separate localStorage keys, sync data-theme/data-mode, and gate prefs-ready', () => {
+  const shared = {
+    'shirone:article:theme': 'cream',
+    'shirone:article:reading-width': 'wide',
+    'shirone:article:hide-sidebar': '1',
+    'shirone:article:hide-toc': '1',
+    'shirone:tool:theme': 'dark',
+  };
+  const art = makePrefsEnv({ shellMode: 'article', storage: shared });
+  assert.equal(art.attrs['data-theme'], 'cream');
+  assert.equal(art.attrs['data-mode'], 'light');
+  assert.equal(art.attrs['data-reading-width'], 'wide');
+  assert.equal(art.attrs['data-hide-sidebar'], '1');
+  assert.equal(art.attrs['data-hide-toc'], '1');
+  assert.equal(art.attrs['prefs-ready'], '');
+  art.win.__readerPrefs.setTheme('green');
+  assert.equal(art.attrs['data-theme'], 'green');
+  assert.equal(art.attrs['data-mode'], 'light');
+  assert.equal(art.store['shirone:article:theme'], 'green');
+  assert.equal(art.store['shirone:tool:theme'], 'dark');
+
+  const tool = makePrefsEnv({ shellMode: 'tool', storage: art.store });
+  assert.equal(tool.attrs['data-theme'], 'dark');
+  assert.equal(tool.attrs['data-mode'], 'dark');
+  assert.equal(tool.attrs['data-reading-width'], undefined);
+  assert.equal(tool.attrs['data-hide-sidebar'], undefined);
+  assert.equal(tool.attrs['data-hide-toc'], undefined);
+  assert.equal(tool.attrs['prefs-ready'], '');
+  tool.win.__readerPrefs.setTheme('gray');
+  assert.equal(tool.attrs['data-theme'], 'gray');
+  assert.equal(tool.attrs['data-mode'], 'light');
+  assert.equal(tool.store['shirone:tool:theme'], 'gray');
+  assert.equal(tool.store['shirone:article:theme'], 'green');
+
+  // Legacy key fallback works in tool mode too without clobbering article keys
+  const legacyTool = makePrefsEnv({
+    shellMode: 'tool',
+    storage: { theme: 'dark', 'theme-hue': '155', 'site-font-size': '19' },
+  });
+  assert.equal(legacyTool.attrs['data-theme'], 'dark');
+  assert.equal(legacyTool.attrs['data-mode'], 'dark');
+  assert.equal(legacyTool.win.__readerPrefs.get('theme-hue', 'theme-hue'), '155');
+  assert.equal(legacyTool.win.__readerPrefs.get('font-size', 'site-font-size'), '19');
+  legacyTool.win.__readerPrefs.setTheme('cream');
+  assert.equal(legacyTool.store['shirone:tool:theme'], 'cream');
+  assert.equal(legacyTool.store.theme, 'dark');
+});
+
+test('Mode (data-theme-set) and Paper (data-paper-set) buttons stay in sync with no conflicting highlights', () => {
+  const mkBtn = (attrName, value, isModeBtn) => {
+    const classes = new Set(isModeBtn ? ['palette-mode-btn'] : ['palette-paper-btn']);
+    const btnAttrs = { [attrName]: value, 'aria-pressed': 'false' };
+    const listeners = {};
+    return {
+      classList: {
+        toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)),
+        contains: (c) => classes.has(c),
+        add: (c) => classes.add(c),
+        remove: (c) => classes.delete(c),
+      },
+      getAttribute: (k) => btnAttrs[k] ?? null,
+      setAttribute: (k, v) => { btnAttrs[k] = String(v); },
+      addEventListener: (ev, fn) => { (listeners[ev] ||= []).push(fn); },
+      click: () => (listeners.click || []).forEach((fn) => fn({ stopPropagation: () => {} })),
+      isActive: () => classes.has('active') && btnAttrs['aria-pressed'] === 'true',
+    };
+  };
+  const modeLight = mkBtn('data-theme-set', 'light', true);
+  const modeDark = mkBtn('data-theme-set', 'dark', true);
+  const paperGray = mkBtn('data-paper-set', 'gray', false);
+  const paperGreen = mkBtn('data-paper-set', 'green', false);
+  const paperCream = mkBtn('data-paper-set', 'cream', false);
+  const paperDark = mkBtn('data-paper-set', 'dark', false);
+  const modeBtns = [modeLight, modeDark];
+  const paperBtns = [paperGray, paperGreen, paperCream, paperDark];
+  const noop = () => {};
+  const attrs = {};
+  const docEl = {
+    lang: 'en',
+    style: { setProperty: noop, removeProperty: noop, getPropertyValue: () => '' },
+    setAttribute: (k, v) => { attrs[k] = String(v); },
+    getAttribute: (k) => attrs[k] ?? '',
+    removeAttribute: (k) => { delete attrs[k]; },
+    classList: { toggle: noop, add: noop, remove: noop, contains: () => false },
+  };
+  const doc = {
+    documentElement: docEl,
+    body: { classList: docEl.classList, style: docEl.style, getAttribute: () => 'article', addEventListener: noop },
+    readyState: 'complete',
+    visibilityState: 'visible',
+    activeElement: null,
+    getElementById: () => null,
+    querySelector: () => null,
+    querySelectorAll: (sel) => (sel === '[data-theme-set]' ? modeBtns : (sel === '[data-paper-set]' ? paperBtns : [])),
+    addEventListener: noop,
+  };
+  const win = {
+    SHIRONE_READER_CONFIG: {},
+    innerWidth: 1280,
+    scrollY: 0,
+    pageYOffset: 0,
+    location: { pathname: '/docs/', search: '', hash: '', reload: noop },
+    localStorage: { getItem: () => null, setItem: noop, removeItem: noop },
+    sessionStorage: { getItem: () => null, setItem: noop, removeItem: noop },
+    matchMedia: () => ({ matches: false, addEventListener: noop }),
+    getComputedStyle: () => ({ getPropertyValue: () => '', backgroundColor: 'rgb(255, 255, 255)' }),
+    requestAnimationFrame: (fn) => fn(),
+    setTimeout: (fn) => { fn(); return 0; },
+    clearTimeout: noop,
+    scrollTo: noop,
+    addEventListener: noop,
+    document: doc,
+  };
+  win.window = win;
+  const ctx = vm.createContext({
+    ...win,
+    navigator: { clipboard: { writeText: async () => {} } },
+    Set, Array, Math, Number, String, Boolean, Object, Promise, Date, RegExp,
+    console: { error: noop, warn: noop, log: noop },
+  });
+  vm.runInContext(JS, ctx);
+
+  paperCream.click();
+  assert.equal(attrs['data-theme'], 'cream');
+  assert.equal(attrs['data-mode'], 'light');
+  assert.equal(modeLight.isActive(), true);
+  assert.equal(modeDark.isActive(), false);
+  assert.equal(paperCream.isActive(), true);
+  assert.equal(paperGray.isActive(), false);
+  assert.equal(paperGreen.isActive(), false);
+  assert.equal(paperDark.isActive(), false);
+
+  paperDark.click();
+  assert.equal(attrs['data-theme'], 'dark');
+  assert.equal(attrs['data-mode'], 'dark');
+  assert.equal(modeDark.isActive(), true);
+  assert.equal(modeLight.isActive(), false);
+  assert.equal(paperDark.isActive(), true);
+  assert.equal(paperCream.isActive(), false);
+
+  paperGreen.click();
+  assert.equal(attrs['data-theme'], 'green');
+  assert.equal(attrs['data-mode'], 'light');
+  assert.equal(modeLight.isActive(), true);
+  assert.equal(paperGreen.isActive(), true);
+  assert.equal(paperDark.isActive(), false);
+
+  modeLight.click();
+  assert.equal(attrs['data-theme'], 'light');
+  assert.equal(attrs['data-mode'], 'light');
+  assert.equal(modeLight.isActive(), true);
+  assert.ok(paperBtns.every((b) => !b.isActive()));
+});
+
+test('answer toggle button stays hidden without <details data-answer> and toggles all when present; lazy fonts activate on idle', () => {
+  const empty = makePrefsEnv({ shellMode: 'article', answers: [] });
+  assert.equal(empty.answerBtn.hidden, true);
+
+  const ans1 = { open: false, closest: () => null };
+  const ans2 = { open: true, closest: () => null };
+  const lazyLink = { media: 'print' };
+  const withAns = makePrefsEnv({ shellMode: 'article', answers: [ans1, ans2], lazyLinks: [lazyLink] });
+  assert.equal(withAns.answerBtn.hidden, false);
+  assert.equal(withAns.answerBtnAttrs['aria-pressed'], 'false');
+  withAns.answerBtn.click();
+  assert.equal(ans1.open, true);
+  assert.equal(ans2.open, true);
+  assert.equal(withAns.answerBtnAttrs['aria-pressed'], 'true');
+  withAns.answerBtn.click();
+  assert.equal(ans1.open, false);
+  assert.equal(ans2.open, false);
+  assert.equal(lazyLink.media, 'all');
+});

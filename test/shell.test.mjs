@@ -3,7 +3,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { renderShell, renderToolShell, escapeHtml, serializeJsonForScript } from '../src/shell.mjs';
+import {
+  renderShell,
+  renderToolShell,
+  renderFullscreenToolShell,
+  escapeHtml,
+  serializeJsonForScript,
+  LATIN_UNICODE_RANGE,
+  excludeGeneralPunctuationRange,
+  renderFontFaceCss,
+} from '../src/shell.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -60,17 +69,111 @@ test('renderShell renders article layout with nav, breadcrumbs, meta, config, an
   assert.ok(html.includes('aria-current="page">Guide</span>'));
 });
 
-test('renderToolShell mounts raw HTML tool fragment with data-slash-owner="tool"', () => {
+test('renderToolShell keeps compatible drawer and .article-content shell while omitting article-only controls and dock', () => {
   const html = renderToolShell({
     title: 'Search Tool',
-    contentHtml: '<div id="tool-root"><input type="search" /></div>',
+    contentHtml: '<div id="tool-root" class="shirone-tool-qsearch"><input type="search" /></div>',
     stylesheets: ['./tool.css'],
     scripts: ['./tool.js'],
+    nav: [{ label: 'Tools', href: './' }],
+    dockHtml: '<div id="float-dock">dock</div>',
   });
-  assert.match(html, /<body data-slash-owner="tool">/);
-  assert.ok(html.includes('<article class="article-content"><div id="tool-root"><input type="search" /></div></article>'));
+  assert.match(html, /<body data-shell-mode="tool" data-slash-owner="tool">/);
+  assert.ok(!html.includes('data-tool-layout="fullscreen"'));
+  assert.ok(html.includes('id="m3-drawer"'));
+  assert.ok(html.includes('id="drawer-toggle"'));
+  assert.ok(html.includes('class="drawer-nav-link"'));
+  assert.ok(html.includes('<article class="article-content"><div id="tool-root" class="shirone-tool-qsearch"><input type="search" /></div></article>'));
+  assert.ok(!html.includes('data-reader-dock'));
+  assert.ok(!html.includes('id="answer-toggle-btn"'));
+  assert.ok(!html.includes('data-reading-width-set='));
   assert.ok(html.includes('<link rel="stylesheet" href="./tool.css">'));
   assert.ok(html.includes('<script src="./tool.js" defer></script>'));
+});
+
+test('renderFullscreenToolShell and renderToolShell({ fullscreen: true }) bypass sidebar, TOC, prose, and dock by default', () => {
+  for (const render of [renderFullscreenToolShell, (opts) => renderToolShell({ ...opts, fullscreen: true })]) {
+    const html = render({
+      title: 'Fullscreen Tool',
+      contentHtml: '<div id="tool-root"><input type="search" /></div>',
+      tocHtml: '<nav>ignored</nav>',
+      nav: [{ label: 'Ignored' }],
+      dockHtml: '<div id="float-dock">dock</div>',
+    });
+    assert.match(html, /<body data-shell-mode="tool" data-tool-layout="fullscreen" data-slash-owner="tool">/);
+    assert.ok(!html.includes('id="m3-drawer"'));
+    assert.ok(!html.includes('class="m3-toc"'));
+    assert.ok(!html.includes('class="article-content"'));
+    assert.ok(!html.includes('data-reader-dock'));
+    assert.ok(!html.includes('id="answer-toggle-btn"'));
+    assert.ok(html.includes('<main class="tool-content"><div id="tool-root"><input type="search" /></div></main>'));
+  }
+
+  const withOptInDock = renderFullscreenToolShell({
+    title: 'Dock Tool',
+    contentHtml: '<div id="tool-root"></div>',
+    dockHtml: '<div id="float-dock">dock</div>',
+    includeDock: true,
+    includeHeader: false,
+    includePrefsBootScript: false,
+  });
+  assert.ok(withOptInDock.includes('data-tool-dock="true"'));
+  assert.ok(!withOptInDock.includes('class="m3-top-app-bar'));
+  assert.ok(!withOptInDock.includes('prefs-ready'));
+});
+
+test('renderShell emits article data-shell-mode, prefs boot script, paper presets, answer slot, and dock', () => {
+  const plain = renderShell({ title: 'Plain', contentHtml: '<p>No answers</p>' });
+  assert.match(plain, /<body data-shell-mode="article">/);
+  assert.ok(plain.includes('prefs-ready'));
+  assert.ok(plain.includes('data-mode'));
+  assert.ok(plain.includes('data-paper-set="gray"'));
+  assert.ok(plain.includes('data-paper-set="green"'));
+  assert.ok(plain.includes('data-paper-set="cream"'));
+  assert.ok(plain.includes('data-paper-set="dark"'));
+  assert.ok(!plain.includes('data-theme-set="gray"'));
+  assert.ok(plain.includes('data-reading-width-set="wide"'));
+  assert.ok(!plain.includes('id="answer-toggle-btn"'));
+
+  const withAnswer = renderShell({
+    title: 'Quiz',
+    contentHtml: '<details data-answer><summary>Answer</summary><p>42</p></details>',
+    dockHtml: '<div id="dock">hi</div>',
+  });
+  assert.ok(withAnswer.includes('id="answer-toggle-btn"'));
+  assert.ok(!withAnswer.includes('id="answer-toggle-btn" class="m3-icon-btn answer-toggle-btn" type="button" data-answer-toggle aria-pressed="false" aria-label="Show answers" hidden'));
+  assert.ok(withAnswer.includes('data-reader-dock'));
+
+  const optInHidden = renderShell({
+    title: 'SPA Shell',
+    contentHtml: '<p>Initial</p>',
+    includeAnswerToggle: true,
+  });
+  assert.ok(optInHidden.includes('id="answer-toggle-btn"'));
+  assert.ok(optInHidden.includes('hidden aria-hidden="true"'));
+});
+
+test('font-face helpers exclude U+2000-206F for Latin fonts and emit lazy external font links', () => {
+  assert.equal(excludeGeneralPunctuationRange('U+0000-20FF'), 'U+0000-1FFF, U+2070-20FF');
+  assert.equal(excludeGeneralPunctuationRange('U+2000-206F'), '');
+  assert.ok(!LATIN_UNICODE_RANGE.includes('2000-'));
+
+  const css = renderFontFaceCss([
+    { family: 'Inter', src: '/fonts/inter.woff2', format: 'woff2', unicodeRange: 'U+0000-20FF' },
+    { family: 'Noto Serif SC', src: '/fonts/noto.woff2', format: 'woff2', cjk: true, unicodeRange: 'U+2000-206F, U+4E00-9FFF' },
+  ]);
+  assert.match(css, /font-family: "Inter";[\s\S]*unicode-range: U\+0000-1FFF, U\+2070-20FF;/);
+  assert.match(css, /font-family: "Noto Serif SC";[\s\S]*unicode-range: U\+2000-206F, U\+4E00-9FFF;/);
+
+  const html = renderShell({
+    title: 'Fonts',
+    contentHtml: '<p>中“英”测试</p>',
+    externalFonts: ['https://example.com/fonts.css'],
+    fonts: [{ family: 'Inter', src: '/fonts/inter.woff2', format: 'woff2' }],
+  });
+  assert.ok(html.includes('<link rel="stylesheet" href="https://example.com/fonts.css" media="print" data-lazy-font>'));
+  assert.ok(html.includes('<style data-shirone-fonts>'));
+  assert.ok(html.includes('font-display: swap;'));
 });
 
 test('renderShell validates required title and body attribute names', () => {
@@ -81,7 +184,7 @@ test('renderShell validates required title and body attribute names', () => {
 
 test('renderShell emits every core DOM hook ID expected by shirone-reader.js and CSS', () => {
   const html = renderShell({ title: 'Contract', contentHtml: '<p>x</p>', tocHtml: '<nav></nav>', footerHtml: '<p>f</p>' });
-  const optionalExternalIds = new Set(['search-panel', 'search-toggle']);
+  const optionalExternalIds = new Set(['search-panel', 'search-toggle', 'answer-toggle-btn']);
   const jsIds = [...new Set([...CORE_JS.matchAll(/getElementById\("([^"]+)"\)/g)].map((m) => m[1]))]
     .filter((id) => !optionalExternalIds.has(id));
   for (const id of jsIds) {

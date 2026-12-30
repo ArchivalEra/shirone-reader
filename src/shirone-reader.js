@@ -10,6 +10,8 @@
       moduleShell: "shell",
       moduleJs: "script",
       staleMessage: "Viewing a cached page{detail}; click refresh to update",
+      showAnswers: "Show answers",
+      hideAnswers: "Hide answers",
     },
     zh: {
       expandAll: "全部展开",
@@ -20,6 +22,8 @@
       moduleShell: "非内容",
       moduleJs: "脚本",
       staleMessage: "当前查看的是旧页面{detail}，点击右侧按钮刷新",
+      showAnswers: "展开答案",
+      hideAnswers: "隐藏答案",
     },
     de: {
       expandAll: "Alle aufklappen",
@@ -30,6 +34,8 @@
       moduleShell: "Layout",
       moduleJs: "Skript",
       staleMessage: "Zwischengespeicherte Seite{detail}; zum Aktualisieren rechts klicken",
+      showAnswers: "Antworten zeigen",
+      hideAnswers: "Antworten verbergen",
     },
   };
 
@@ -70,6 +76,9 @@
     const customMsg = (cfg.messages && typeof cfg.messages === "object") ? cfg.messages : null;
     return {
       lang,
+      storagePrefix: String(cfg.storagePrefix || "shirone"),
+      fonts: Array.isArray(cfg.fonts) ? cfg.fonts : [],
+      externalFonts: Array.isArray(cfg.externalFonts) ? cfg.externalFonts : [],
       msg: Object.assign({}, READER_I18N.en, READER_I18N[lang] || READER_I18N.en, customMsg),
       stale: readStaleConfig(cfg),
     };
@@ -77,31 +86,103 @@
 
   const READER_RUNTIME = readReaderConfig();
   const READER_MSG = READER_RUNTIME.msg;
+  const STORAGE_PREFIX = READER_RUNTIME.storagePrefix;
   const PAGE_VER_META = READER_RUNTIME.stale.pageVerMeta;
   const MACHINE_HASH_META = READER_RUNTIME.stale.machineHashMeta;
   const JS_VER_SELECTOR = READER_RUNTIME.stale.jsVerSelector;
   const MISSING_META_IS_STALE = READER_RUNTIME.stale.missingMetaIsStale;
   const STALE_ENABLED = READER_RUNTIME.stale.enabled;
   const CUSTOM_TOOL_RE = READER_RUNTIME.stale.toolRe;
-  const currentTheme = localStorage.getItem("theme") ||
-    (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-  document.documentElement.setAttribute("data-theme", currentTheme === "dark" ? "dark" : "light");
+
+  function detectShellMode() {
+    const explicit = document.body?.getAttribute?.("data-shell-mode");
+    if (explicit === "tool" || explicit === "article") return explicit;
+    if (document.body?.getAttribute?.("data-slash-owner") === "tool") return "tool";
+    const p = location.pathname || "";
+    if (/(?:^|\/)tool(?:\/|$)/.test(p)) return "tool";
+    if (CUSTOM_TOOL_RE && CUSTOM_TOOL_RE.test(p)) return "tool";
+    return "article";
+  }
+
+  const SHELL_MODE = detectShellMode();
+  const IS_ARTICLE = SHELL_MODE === "article";
+  const IS_FULLSCREEN_TOOL = SHELL_MODE === "tool" && document.body?.getAttribute?.("data-tool-layout") === "fullscreen";
+  const HAS_SHELL_DRAWER = !IS_FULLSCREEN_TOOL;
+
+  function prefKey(base) {
+    return `${STORAGE_PREFIX}:${SHELL_MODE}:${base}`;
+  }
+
+  function readPref(base, legacyKey) {
+    try {
+      const scoped = localStorage.getItem(prefKey(base));
+      if (scoped !== null) return scoped;
+      if (legacyKey) return localStorage.getItem(legacyKey);
+    } catch (_e) { /* privacy mode */ }
+    return null;
+  }
+
+  function writePref(base, value) {
+    try {
+      localStorage.setItem(prefKey(base), String(value));
+    } catch (_e) { /* privacy mode */ }
+  }
+
+  function removePref(base, legacyKey) {
+    try {
+      localStorage.removeItem(prefKey(base));
+      if (IS_ARTICLE && legacyKey) localStorage.removeItem(legacyKey);
+    } catch (_e) { /* privacy mode */ }
+  }
+
+  const THEME_MODES = {
+    light: "light",
+    gray: "light",
+    green: "light",
+    cream: "light",
+    dark: "dark",
+  };
+  const READING_WIDTH_SET = new Set(["default", "wide", "full"]);
+
+  function resolveInitialTheme() {
+    const saved = readPref("theme", "theme");
+    if (saved && THEME_MODES[saved]) return saved;
+    return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+
+  function applyThemeAttrs(theme) {
+    const next = THEME_MODES[theme] ? theme : "light";
+    const mode = THEME_MODES[next];
+    document.documentElement.setAttribute("data-theme", next);
+    document.documentElement.setAttribute("data-mode", mode);
+    return { theme: next, mode };
+  }
+
+  applyThemeAttrs(resolveInitialTheme());
 
   function syncThemeButtons() {
-    const active = document.documentElement.getAttribute("data-theme") || "light";
+    const activeTheme = document.documentElement.getAttribute("data-theme") || "light";
+    const activeMode = document.documentElement.getAttribute("data-mode") || THEME_MODES[activeTheme] || "light";
     document.querySelectorAll("[data-theme-set]").forEach((btn) => {
-      const on = btn.getAttribute("data-theme-set") === active;
+      const target = btn.getAttribute("data-theme-set");
+      const isModeBtn = Boolean(btn.classList?.contains?.("palette-mode-btn"));
+      const on = isModeBtn ? target === activeMode : target === activeTheme;
+      btn.classList.toggle("active", on);
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    document.querySelectorAll("[data-paper-set]").forEach((btn) => {
+      const on = btn.getAttribute("data-paper-set") === activeTheme;
       btn.classList.toggle("active", on);
       btn.setAttribute("aria-pressed", on ? "true" : "false");
     });
   }
 
   function setTheme(next) {
-    if (next !== "light" && next !== "dark") return;
-    document.documentElement.setAttribute("data-theme", next);
-    localStorage.setItem("theme", next);
+    if (!THEME_MODES[next]) return;
+    applyThemeAttrs(next);
+    writePref("theme", next);
     syncThemeButtons();
-    if (typeof updateAllImageContrast === "function") updateAllImageContrast();
+    if (IS_ARTICLE && typeof updateAllImageContrast === "function") updateAllImageContrast();
   }
 
   syncThemeButtons();
@@ -111,14 +192,105 @@
       setTheme(btn.getAttribute("data-theme-set"));
     });
   });
+  document.querySelectorAll("[data-paper-set]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      setTheme(btn.getAttribute("data-paper-set"));
+    });
+  });
 
-  const drawerToggleBtn = document.getElementById("drawer-toggle");
-  const drawer = document.getElementById("m3-drawer");
-  const backdrop = document.getElementById("drawer-backdrop");
+  function syncLayoutPrefButtons() {
+    const width = document.documentElement.getAttribute("data-reading-width") || "default";
+    document.querySelectorAll("[data-reading-width-set]").forEach((btn) => {
+      const on = btn.getAttribute("data-reading-width-set") === width;
+      btn.classList.toggle("active", on);
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    document.querySelectorAll("[data-toggle-pref]").forEach((btn) => {
+      const key = btn.getAttribute("data-toggle-pref");
+      const on = document.documentElement.getAttribute(`data-${key}`) === "1";
+      btn.classList.toggle("active", on);
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  }
+
+  function setReadingWidth(next, save = true) {
+    if (!IS_ARTICLE) return;
+    const width = READING_WIDTH_SET.has(next) ? next : "default";
+    document.documentElement.setAttribute("data-reading-width", width);
+    if (save) writePref("reading-width", width);
+    syncLayoutPrefButtons();
+  }
+
+  function setBooleanLayoutPref(base, enabled, save = true) {
+    if (!IS_ARTICLE) return;
+    const on = Boolean(enabled);
+    const attr = `data-${base}`;
+    if (on) document.documentElement.setAttribute(attr, "1");
+    else document.documentElement.removeAttribute(attr);
+    if (base === "hide-sidebar") document.body?.classList?.toggle?.("sidebar-collapsed", on);
+    if (save) writePref(base, on ? "1" : "0");
+    syncLayoutPrefButtons();
+  }
+
+  function initArticlePrefs() {
+    if (!IS_ARTICLE) {
+      document.documentElement.setAttribute("prefs-ready", "");
+      return;
+    }
+    const savedWidth = readPref("reading-width");
+    if (savedWidth && READING_WIDTH_SET.has(savedWidth)) {
+      document.documentElement.setAttribute("data-reading-width", savedWidth);
+    }
+    const savedHideSidebar = readPref("hide-sidebar");
+    if (savedHideSidebar === "1") {
+      document.documentElement.setAttribute("data-hide-sidebar", "1");
+      document.body?.classList?.add?.("sidebar-collapsed");
+    }
+    const savedHideToc = readPref("hide-toc");
+    if (savedHideToc === "1") {
+      document.documentElement.setAttribute("data-hide-toc", "1");
+    }
+    document.documentElement.setAttribute("prefs-ready", "");
+    syncLayoutPrefButtons();
+    document.querySelectorAll("[data-reading-width-set]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        setReadingWidth(btn.getAttribute("data-reading-width-set"), true);
+      });
+    });
+    document.querySelectorAll("[data-toggle-pref]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const key = btn.getAttribute("data-toggle-pref");
+        if (key !== "hide-sidebar" && key !== "hide-toc") return;
+        const next = document.documentElement.getAttribute(`data-${key}`) !== "1";
+        setBooleanLayoutPref(key, next, true);
+      });
+    });
+  }
+  initArticlePrefs();
+
+  window.__readerPrefs = {
+    mode: SHELL_MODE,
+    key: prefKey,
+    get: (base, legacyKey) => readPref(base, legacyKey),
+    set: (base, value) => writePref(base, value),
+    setTheme,
+    setReadingWidth,
+    setHideSidebar: (on) => setBooleanLayoutPref("hide-sidebar", on, true),
+    setHideToc: (on) => setBooleanLayoutPref("hide-toc", on, true),
+  };
+
+  const drawerToggleBtn = HAS_SHELL_DRAWER ? document.getElementById("drawer-toggle") : null;
+  const drawer = HAS_SHELL_DRAWER ? document.getElementById("m3-drawer") : null;
+  const backdrop = HAS_SHELL_DRAWER ? document.getElementById("drawer-backdrop") : null;
 
   function toggleDrawer() {
+    if (!HAS_SHELL_DRAWER) return;
     if (window.innerWidth > 860) {
-      document.body.classList.toggle("sidebar-collapsed");
+      const collapsed = document.body.classList.toggle("sidebar-collapsed");
+      if (IS_ARTICLE) setBooleanLayoutPref("hide-sidebar", collapsed, true);
       return;
     }
     if (!drawer) return;
@@ -131,28 +303,32 @@
   if (backdrop) backdrop.addEventListener("click", toggleDrawer);
 
   // Desktop Brand Collapse Button
-  const drawerCollapseBtn = document.getElementById("drawer-collapse-btn");
+  const drawerCollapseBtn = HAS_SHELL_DRAWER ? document.getElementById("drawer-collapse-btn") : null;
   if (drawerCollapseBtn) {
     drawerCollapseBtn.addEventListener("click", () => {
-      document.body.classList.toggle("sidebar-collapsed");
+      const collapsed = document.body.classList.toggle("sidebar-collapsed");
+      if (IS_ARTICLE) setBooleanLayoutPref("hide-sidebar", collapsed, true);
     });
   }
 
-  // Keyboard shortcut: "[" to toggle sidebar
-  window.addEventListener("keydown", (e) => {
-    if (e.key === "[" && !["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) {
-      e.preventDefault();
-      toggleDrawer();
-    }
-  });
+  // Keyboard shortcut: "[" to toggle sidebar (disabled on fullscreen tools)
+  if (HAS_SHELL_DRAWER) {
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "[" && !["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) {
+        e.preventDefault();
+        toggleDrawer();
+      }
+    });
+  }
 
   function initSidebarResizer() {
+    if (!HAS_SHELL_DRAWER) return;
     const resizer = document.getElementById("sidebar-resizer");
     const DEFAULT_SIDEBAR_WIDTH = 320;
     const MIN_SIDEBAR_WIDTH = 240;
     const MAX_SIDEBAR_WIDTH = 580;
 
-    const savedWidth = localStorage.getItem("shirone-sidebar-width");
+    const savedWidth = readPref("sidebar-width", "shirone-sidebar-width");
     if (savedWidth && window.innerWidth > 860) {
       const num = parseInt(savedWidth, 10);
       if (!isNaN(num) && num >= MIN_SIDEBAR_WIDTH && num <= MAX_SIDEBAR_WIDTH) {
@@ -189,12 +365,12 @@
       document.body.classList.remove("sidebar-resizing");
       document.body.style.cursor = "";
       document.body.style.userSelect = "";
-      if (drawer) localStorage.setItem("shirone-sidebar-width", Math.round(drawer.getBoundingClientRect().width));
+      if (drawer) writePref("sidebar-width", Math.round(drawer.getBoundingClientRect().width));
     });
 
     resizer.addEventListener("dblclick", () => {
       document.documentElement.style.setProperty("--sidebar-width", DEFAULT_SIDEBAR_WIDTH + "px");
-      localStorage.setItem("shirone-sidebar-width", DEFAULT_SIDEBAR_WIDTH);
+      writePref("sidebar-width", DEFAULT_SIDEBAR_WIDTH);
     });
   }
   initSidebarResizer();
@@ -368,8 +544,9 @@
   // ⚠️ 用 closest 而不是 e.target.classList：按钮里可能有子节点，
   // 点到的可能是子节点而不是按钮本身。
   document.addEventListener("click", async (e) => {
+    if (!IS_ARTICLE) return;
     const btn = e.target?.closest(".copy-btn") || null;
-    if (!btn) return;
+    if (!btn || btn.closest?.(".not-content")) return;
     const wrap = btn.closest(".code-fence-wrapper");
     const codeBlock = wrap?.querySelector("code");
     if (!codeBlock) return;
@@ -404,10 +581,10 @@
       swatchButtons.forEach(btn => {
         btn.classList.toggle("active", parseInt(btn.getAttribute("data-hue"), 10) === val);
       });
-      if (save) localStorage.setItem("theme-hue", val);
+      if (save) writePref("theme-hue", val);
     }
 
-    const savedHue = localStorage.getItem("theme-hue");
+    const savedHue = readPref("theme-hue", "theme-hue");
     applyHue(savedHue !== null ? savedHue : DEFAULT_HUE, false);
 
     const setExpanded = (open) => {
@@ -484,8 +661,8 @@
       document.documentElement.style.fontSize = n + "px";
       document.documentElement.style.setProperty("--base-font-size", n + "px");
       syncFontSizeUi(n);
-      if (save) { try { localStorage.setItem(FONT_KEY, String(n)); } catch (_e) { /* 隐私模式 */ } }
-      if (typeof scheduleInlineMathOverflow === "function") scheduleInlineMathOverflow();
+      if (save) writePref("font-size", String(n));
+      if (IS_ARTICLE && typeof scheduleInlineMathOverflow === "function") scheduleInlineMathOverflow();
     };
   }
   const applyFontSize = initFontSize();
@@ -494,10 +671,11 @@
   // 使其就地横向可滑，避免被 .layout-container 的 overflow-x: clip 裁断，同时不动正常折行的公式。
   let mathOverflowQueued = false;
   function syncInlineMathOverflow() {
+    if (!IS_ARTICLE) return;
     const art = document.querySelector(".article-content");
     if (!art) return;
     const nodes = Array.from(art.querySelectorAll(".katex")).filter(
-      (k) => !k.closest(".katex-scroll-container, thead")
+      (k) => !k.closest(".katex-scroll-container, thead, .not-content")
     );
     nodes.forEach((k) => {
       k.classList.remove("katex-inline-scroll");
@@ -530,6 +708,7 @@
   }
   scheduleInlineMathOverflow();
   function initMathOverflow() {
+    if (!IS_ARTICLE) return;
     scheduleInlineMathOverflow();
     if (document.fonts && typeof document.fonts.ready?.then === "function") {
       document.fonts.ready.then(scheduleInlineMathOverflow);
@@ -540,17 +719,27 @@
   initMathOverflow();
 
   function initFontAndReset() {
-    const savedFont = localStorage.getItem(FONT_KEY);
+    const savedFont = readPref("font-size", FONT_KEY);
     applyFontSize(savedFont !== null ? savedFont : FONT_DEFAULT, false);
     if (fontSlider) {
       fontSlider.addEventListener("input", (e) => applyFontSize(e.target.value, true));
     }
     if (resetBtn) {
       resetBtn.addEventListener("click", () => {
-        localStorage.removeItem("theme-hue");
+        removePref("theme-hue", "theme-hue");
+        if (!IS_ARTICLE && readPref("theme-hue", "theme-hue") !== null) writePref("theme-hue", DEFAULT_HUE);
         applyHue(DEFAULT_HUE, false);
-        try { localStorage.removeItem(FONT_KEY); } catch (_e) { /* 隐私模式 */ }
+        removePref("font-size", FONT_KEY);
+        if (!IS_ARTICLE && readPref("font-size", FONT_KEY) !== null) writePref("font-size", FONT_DEFAULT);
         applyFontSize(FONT_DEFAULT, false);
+        if (IS_ARTICLE) {
+          removePref("reading-width");
+          setReadingWidth("default", false);
+          removePref("hide-sidebar");
+          setBooleanLayoutPref("hide-sidebar", false, false);
+          removePref("hide-toc");
+          setBooleanLayoutPref("hide-toc", false, false);
+        }
       });
     }
   }
@@ -576,9 +765,14 @@
   }
 
   function rescanTocRefs() {
+    if (!IS_ARTICLE) {
+      tocLinks = [];
+      headings = [];
+      return;
+    }
     tocLinks = document.querySelectorAll(".toc-item a");
     headings = Array.from(document.querySelectorAll(".article-content h2, .article-content h3"))
-      .filter((h) => h.id);
+      .filter((h) => h.id && !h.closest?.(".not-content"));
   }
   rescanTocRefs();
   // 透明底黑线配图自动对比度检测与反色呈现
@@ -627,7 +821,7 @@
       }
       cur = cur.parentElement;
     }
-    const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+    const isDark = (document.documentElement.getAttribute("data-mode") || document.documentElement.getAttribute("data-theme")) === "dark";
     let acc = isDark ? { r: 18, g: 17, b: 23 } : { r: 255, g: 255, b: 255 };
     for (let i = layers.length - 1; i >= 0; i--) {
       const top = layers[i];
@@ -694,7 +888,9 @@
   }
 
   function updateAllImageContrast() {
+    if (!IS_ARTICLE) return;
     document.querySelectorAll(".article-content img").forEach((img) => {
+      if (img.closest?.(".not-content")) return;
       if (!img.dataset.contrastBound) {
         img.dataset.contrastBound = "1";
         img.addEventListener("load", () => evaluateImageContrast(img));
@@ -715,14 +911,14 @@
     if (typeof MutationObserver === "function") {
       new MutationObserver(() => {
         updateAllImageContrast();
-      }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+      }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-mode"] });
     }
     if (window.matchMedia) {
       const mq = window.matchMedia("(prefers-color-scheme: dark)");
       if (typeof mq.addEventListener === "function") {
         mq.addEventListener("change", () => {
-          if (!localStorage.getItem("theme")) {
-            document.documentElement.setAttribute("data-theme", mq.matches ? "dark" : "light");
+          if (!readPref("theme", "theme")) {
+            applyThemeAttrs(mq.matches ? "dark" : "light");
             syncThemeButtons();
           }
           updateAllImageContrast();
@@ -867,16 +1063,127 @@
     applyTocActive(spyId);
   }
 
+  function getAnswerDetails() {
+    if (!IS_ARTICLE) return [];
+    return Array.from(document.querySelectorAll(".article-content details[data-answer]"))
+      .filter((el) => !el.closest?.(".not-content"));
+  }
+
+  function syncAnswerToggleButton() {
+    const btn = document.getElementById("answer-toggle-btn");
+    if (!btn) return;
+    const answers = getAnswerDetails();
+    if (answers.length === 0) {
+      btn.hidden = true;
+      btn.setAttribute("aria-hidden", "true");
+      btn.setAttribute("aria-pressed", "false");
+      return;
+    }
+    btn.hidden = false;
+    btn.removeAttribute("aria-hidden");
+    const allOpen = answers.every((el) => Boolean(el.open));
+    btn.setAttribute("aria-pressed", allOpen ? "true" : "false");
+    btn.setAttribute("aria-label", allOpen ? READER_MSG.hideAnswers : READER_MSG.showAnswers);
+    btn.classList.toggle("active", allOpen);
+  }
+
+  function initAnswerToggle() {
+    if (!IS_ARTICLE) return;
+    const btn = document.getElementById("answer-toggle-btn");
+    if (!btn) return;
+    syncAnswerToggleButton();
+    btn.addEventListener("click", () => {
+      const answers = getAnswerDetails();
+      if (answers.length === 0) return;
+      const shouldOpen = answers.some((el) => !el.open);
+      answers.forEach((el) => { el.open = shouldOpen; });
+      syncAnswerToggleButton();
+      syncTocHighlight();
+      scheduleInlineMathOverflow();
+    });
+    document.addEventListener("toggle", syncAnswerToggleButton, true);
+  }
+  initAnswerToggle();
+
+  const LATIN_UNICODE_RANGE =
+    "U+0000-00FF, U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, "
+    + "U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+2070-20CF, U+2100-218F, "
+    + "U+2190-21FF, U+2200-22FF, U+FEFF, U+FFFD";
+
+  function excludeGeneralPunctRange(raw) {
+    const text = String(raw || "").trim();
+    if (!text) return LATIN_UNICODE_RANGE;
+    const out = [];
+    for (const part of text.split(",")) {
+      const m = /^U\+([0-9A-Fa-f]{1,6})(?:-([0-9A-Fa-f]{1,6}))?$/.exec(part.trim());
+      if (!m) { if (part.trim()) out.push(part.trim()); continue; }
+      const s = parseInt(m[1], 16);
+      const e = m[2] ? parseInt(m[2], 16) : s;
+      if (e < 0x2000 || s > 0x206f) { out.push(part.trim()); continue; }
+      if (s < 0x2000) out.push(`U+${s.toString(16).toUpperCase().padStart(4, "0")}-${(0x1fff).toString(16).toUpperCase().padStart(4, "0")}`);
+      if (e > 0x206f) out.push(`U+${(0x2070).toString(16).toUpperCase().padStart(4, "0")}-${e.toString(16).toUpperCase().padStart(4, "0")}`);
+    }
+    return out.join(", ");
+  }
+
+  let fontsLoaded = false;
+  function loadReaderFonts() {
+    if (fontsLoaded) return;
+    fontsLoaded = true;
+    document.querySelectorAll('link[data-lazy-font][media="print"]').forEach((link) => {
+      link.media = "all";
+    });
+    if (typeof document.createElement === "function" && document.head) {
+      READER_RUNTIME.externalFonts.forEach((href) => {
+        if (!href || document.querySelector(`link[href="${href}"]`)) return;
+        const link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.href = href;
+        link.setAttribute("data-lazy-font", "");
+        document.head.appendChild(link);
+      });
+    }
+    if (typeof FontFace === "function" && document.fonts?.add) {
+      READER_RUNTIME.fonts.forEach((font) => {
+        if (!font || !font.family || !font.src) return;
+        const desc = {
+          weight: font.weight || "400",
+          style: font.style || "normal",
+          display: font.display || "swap",
+        };
+        if (font.cjk !== true) desc.unicodeRange = excludeGeneralPunctRange(font.unicodeRange);
+        else if (font.unicodeRange) desc.unicodeRange = font.unicodeRange;
+        try {
+          const ff = new FontFace(font.family, `url("${font.src}")`, desc);
+          document.fonts.add(ff);
+          ff.load().catch(() => {});
+        } catch (_e) { /* ignore unsupported font descriptors */ }
+      });
+    }
+  }
+
+  window.__loadReaderFonts = loadReaderFonts;
+  if (document.querySelectorAll('link[data-lazy-font]').length > 0 || READER_RUNTIME.fonts.length > 0 || READER_RUNTIME.externalFonts.length > 0) {
+    const scheduleFonts = () => {
+      if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(loadReaderFonts);
+      else setTimeout(loadReaderFonts, 0);
+    };
+    if (document.readyState === "complete") scheduleFonts();
+    else window.addEventListener("load", scheduleFonts, { once: true });
+  }
+
   window.__readerRescan = function () {
     tocPinned = null;
     lastActiveTocId = null;
     rescanTocRefs();
     syncTocHighlight();
+    syncAnswerToggleButton();
     scheduleInlineMathOverflow();
     updateAllImageContrast();
   };
 
   function initTocScrollSpy() {
+    if (!IS_ARTICLE) return;
     window.addEventListener("hashchange", syncTocHighlight);
     document.addEventListener("toggle", syncTocHighlight, true);
     let scrollQueued = false;
@@ -1272,6 +1579,7 @@
   }
 
   function initAnchorFocus() {
+    if (!IS_ARTICLE) return;
     window.__focusAnchorTarget = focusAnchorTarget;
     document.addEventListener("click", handleAnchorLinkClick);
 
@@ -1417,6 +1725,7 @@
   }
 
   function isToolPage() {
+    if (document.body?.getAttribute?.("data-shell-mode") === "tool") return true;
     if (document.body?.getAttribute?.("data-slash-owner") === "tool") return true;
     const p = location.pathname || "";
     if (/(?:^|\/)tool(?:\/|$)/.test(p)) return true;
