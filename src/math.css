@@ -1,0 +1,51 @@
+/* Shirone Reader Optional Math Styles (KaTeX & display/inline formula scrolling) */
+/* Math Container & Scroll */
+.katex-scroll-container {
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  margin: 1.25rem 0;
+  padding: 0.75rem 1rem;
+  background-color: var(--md-sys-color-surface-container-low);
+  border-radius: 12px;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  max-width: 100%;
+}
+
+/* 超宽且内部无可断点的行内公式（行内矩阵、cases、长分式、整段 \mathbf{…}）：
+   仅当超出容器宽度时由 shirone-reader.js 挂此类，改为就地横向滚动而不是被裁断。 */
+.article-content .katex.katex-inline-scroll {
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: visible;
+  vertical-align: middle;
+  padding-block: 0.25rem;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+}
+
+@media (max-width: 860px) {
+  .katex-scroll-container {
+    padding: 0.75rem;
+  }
+}
+
+/* 显示公式容器（2026-10-29 换引擎：旧类名 katex-display 换成 math-display，
+   后者由 build.mjs 的 .math-display 包出来；保留旧类是过渡期的兼容）。 */
+.katex .x-arrow .sizing.reset-size6.size3,
+.katex .x-arrow .fontsize-ensurer.reset-size6.size3 {
+  font-size: 1em;
+}
+
+.katex-display,
+.math-display {
+  margin: 0 !important;
+}
+
+/* 公式里的中文回退字体。
+   KaTeX 时代是 `.katex .text`；MathLive 把「当文字排」的内容放在 `.ML__text` 里。 */
+.katex .text,
+.ML__text {
+  font-family: var(--font-sans) !important;
+}
