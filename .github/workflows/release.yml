@@ -74,45 +74,12 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  publish-npm:
+  github-release:
     needs: verify
     runs-on: ubuntu-latest
     permissions:
       id-token: write
-      contents: read
-    steps:
-      - name: Set up Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: 26
-          check-latest: true
-
-      - name: Ensure latest npm CLI (OIDC Trusted Publishing)
-        shell: bash
-        run: |
-          set -euo pipefail
-          npm install -g npm@latest
-          npm --version
-
-      - name: Download verified tarball
-        uses: actions/download-artifact@v4
-        with:
-          name: release-tarball
-          path: dist-pkg
-
-      - name: Publish to npmjs with OIDC provenance
-        shell: bash
-        run: |
-          set -euo pipefail
-          npm publish "dist-pkg/${{ needs.verify.outputs.tarball }}" \
-            --registry=https://registry.npmjs.org \
-            --provenance \
-            --access public
-
-  github-release:
-    needs: [verify, publish-npm]
-    runs-on: ubuntu-latest
-    permissions:
+      attestations: write
       contents: write
     steps:
       - name: Download verified tarball
@@ -121,14 +88,22 @@ jobs:
           name: release-tarball
           path: dist-pkg
 
-      - name: Create GitHub Release
+      - name: Attest tarball with GitHub OIDC
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist-pkg/${{ needs.verify.outputs.tarball }}
+
+      - name: Create SHA-256 checksum and GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
+          TARBALL: ${{ needs.verify.outputs.tarball }}
         shell: bash
         run: |
           set -euo pipefail
+          (cd dist-pkg && sha256sum "${TARBALL}" > "${TARBALL}.sha256")
           gh release create "${GITHUB_REF_NAME}" \
-            "dist-pkg/${{ needs.verify.outputs.tarball }}" \
+            "dist-pkg/${TARBALL}" \
+            "dist-pkg/${TARBALL}.sha256" \
             --title "${GITHUB_REF_NAME}" \
             --generate-notes
