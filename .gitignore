@@ -24,6 +24,10 @@
 !/test/reader.test.mjs
 !/test/shell.test.mjs
 
+# ---- workflows ----
+!/.github/workflows/ci.yml
+!/.github/workflows/release.yml
+
 # ---- questions ----
 !/questions/01-example.md
 

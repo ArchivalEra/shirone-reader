@@ -1,0 +1,47 @@
+name: ci
+
+on:
+  push:
+    branches: ["main"]
+  pull_request: {}
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          check-latest: true
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 26
+          check-latest: true
+
+      - name: Verify Einfacht seal, PR base, and all gates
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet 'cryptography==51.0.1'
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
+            python -c "import io,os,subprocess,sys,tarfile,tempfile; base='origin/${{ github.base_ref }}'; td=tempfile.mkdtemp(prefix='base-suite-'); raw=subprocess.check_output(['git','archive',base,'zreflect']); tarfile.open(fileobj=io.BytesIO(raw)).extractall(td); env=dict(os.environ,GATE_REPO=os.getcwd()); sys.exit(subprocess.run([sys.executable,os.path.join(td,'zreflect','trust.py'),'--verify-pr-base',base],env=env).returncode)"
+          fi
+          python zreflect/trust.py --verify-seal
+          python zreflect/harness.py --gates
+          python zreflect/harness.py --run-all

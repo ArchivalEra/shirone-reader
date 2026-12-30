@@ -1,0 +1,134 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tarball: ${{ steps.meta.outputs.tarball }}
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          check-latest: true
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 26
+          check-latest: true
+
+      - name: Verify tag matches package.json version
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          pkg_ver="$(node -p "JSON.parse(require('fs').readFileSync('package.json','utf8')).version")"
+          pkg_name="$(node -p "JSON.parse(require('fs').readFileSync('package.json','utf8')).name")"
+          tag_ver="${GITHUB_REF_NAME#v}"
+          if [ "$tag_ver" != "$pkg_ver" ]; then
+            echo "FAIL: tag ${GITHUB_REF_NAME} does not match package.json version ${pkg_ver}" >&2
+            exit 1
+          fi
+          tarball="${pkg_name}-${pkg_ver}.tgz"
+          echo "version=${pkg_ver}" >> "$GITHUB_OUTPUT"
+          echo "tarball=${tarball}" >> "$GITHUB_OUTPUT"
+
+      - name: Verify Einfacht seal and all gates
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet 'cryptography==51.0.1'
+          python zreflect/trust.py --verify-seal
+          python zreflect/harness.py --run-all
+
+      - name: Pack verified MIT tarball
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist-pkg
+          pnpm pack --pack-destination dist-pkg
+          test -f "dist-pkg/${{ steps.meta.outputs.tarball }}"
+
+      - name: Upload tarball artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-tarball
+          path: dist-pkg/${{ steps.meta.outputs.tarball }}
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-npm:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 26
+          check-latest: true
+
+      - name: Ensure latest npm CLI (OIDC Trusted Publishing)
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install -g npm@latest
+          npm --version
+
+      - name: Download verified tarball
+        uses: actions/download-artifact@v4
+        with:
+          name: release-tarball
+          path: dist-pkg
+
+      - name: Publish to npmjs with OIDC provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm publish "dist-pkg/${{ needs.verify.outputs.tarball }}" \
+            --registry=https://registry.npmjs.org \
+            --provenance \
+            --access public
+
+  github-release:
+    needs: [verify, publish-npm]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified tarball
+        uses: actions/download-artifact@v4
+        with:
+          name: release-tarball
+          path: dist-pkg
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "${GITHUB_REF_NAME}" \
+            "dist-pkg/${{ needs.verify.outputs.tarball }}" \
+            --title "${GITHUB_REF_NAME}" \
+            --generate-notes
