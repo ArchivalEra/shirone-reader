@@ -1,0 +1,37 @@
+[
+  {
+    "id": "package_tests_pass",
+    "text": "All Node.js unit and DOM/CSS contract tests under `test/` pass via `pnpm test`.",
+    "steps": [
+      {
+        "argv": ["pnpm", "test"]
+      }
+    ]
+  },
+  {
+    "id": "mit_tarball_boundary",
+    "text": "Published pnpm tarball contains only `LICENSE`, `README.md`, `package.json`, and `src/*` (never `zreflect/` or local gates).",
+    "steps": [
+      {
+        "argv": [
+          "python3",
+          "-c",
+          "import json, subprocess; data = json.loads(subprocess.check_output(['pnpm', 'pack', '--dry-run', '--json'], text=True)); paths = [f['path'] for f in data['files']]; bad = [p for p in paths if p not in {'LICENSE', 'README.md', 'package.json'} and not p.startswith('src/')]; assert not bad, f'leaked: {bad}'; assert 'src/shell.mjs' in paths, paths; print(f'OK: {len(paths)} MIT files')"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "exports_in_tarball",
+    "text": "Every subpath target declared in `package.json` `exports` exists on disk and ships in the pnpm tarball.",
+    "steps": [
+      {
+        "argv": [
+          "python3",
+          "-c",
+          "import json, os, subprocess; pkg = json.load(open('package.json', encoding='utf-8')); targets = {v.removeprefix('./') for v in pkg['exports'].values()}; data = json.loads(subprocess.check_output(['pnpm', 'pack', '--dry-run', '--json'], text=True)); packed = {f['path'] for f in data['files']}; missing_disk = sorted(t for t in targets if not os.path.isfile(t)); missing_pack = sorted(targets - packed); assert not missing_disk and not missing_pack, (missing_disk, missing_pack); print(f'OK: {len(targets)} exports packed')"
+        ]
+      }
+    ]
+  }
+]

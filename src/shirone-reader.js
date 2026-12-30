@@ -1343,13 +1343,57 @@
     return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }
 
+  function parseTagAttrs(tag) {
+    const attrs = {};
+    const re = /\b([a-zA-Z_:][a-zA-Z0-9_.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+    let m;
+    while ((m = re.exec(tag)) !== null) {
+      attrs[m[1].toLowerCase()] = m[2] ?? m[3] ?? m[4] ?? "";
+    }
+    return attrs;
+  }
+
+  function matchesScriptSelector(attrs, selector) {
+    const s = String(selector || "").trim();
+    if (!s) return false;
+    const idMatch = /#([a-zA-Z0-9_-]+)/.exec(s);
+    if (idMatch && attrs.id !== idMatch[1]) return false;
+    const attrRe = /\[([a-zA-Z_:][a-zA-Z0-9_.:-]*)(?:([*^$]?=)\s*(?:"([^"]*)"|'([^']*)'|([^\]]+)))?\]/g;
+    let matchedAny = Boolean(idMatch);
+    let m;
+    while ((m = attrRe.exec(s)) !== null) {
+      matchedAny = true;
+      const name = m[1].toLowerCase();
+      if (!(name in attrs)) return false;
+      const op = m[2];
+      if (!op) continue;
+      const expected = m[3] ?? m[4] ?? (m[5] || "").trim();
+      const actual = attrs[name];
+      if (op === "=" && actual !== expected) return false;
+      if (op === "*=" && !actual.includes(expected)) return false;
+      if (op === "^=" && !actual.startsWith(expected)) return false;
+      if (op === "$=" && !actual.endsWith(expected)) return false;
+    }
+    return matchedAny;
+  }
+
+  function matchScriptSrcFromHtml(html, selector) {
+    const tagRe = /<script\b([^>]*)>/gi;
+    let m;
+    while ((m = tagRe.exec(html || "")) !== null) {
+      const attrs = parseTagAttrs(m[1]);
+      if (attrs.src && matchesScriptSelector(attrs, selector)) return attrs.src;
+    }
+    return "";
+  }
+
   function readVersionFromHtml(html) {
     const pv = escapeMetaRe(PAGE_VER_META);
     const mh = escapeMetaRe(MACHINE_HASH_META);
     return {
       pageVer: matchAttr(html, new RegExp(`<meta\\s+name="${pv}"\\s+content="([^"]+)"`, "i")),
       machineHash: matchAttr(html, new RegExp(`<meta\\s+name="${mh}"\\s+content="([^"]+)"`, "i")),
-      jsVer: extractQueryVer(matchAttr(html, /<script[^>]+src="([^"]*assets\/app\.js\?v=[^"]+)"/i)),
+      jsVer: extractQueryVer(matchScriptSrcFromHtml(html, JS_VER_SELECTOR)),
     };
   }
 

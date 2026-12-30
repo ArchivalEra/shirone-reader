@@ -125,3 +125,128 @@ test('staleCheck can be disabled or allow missing meta tags', async () => {
   await new Promise((r) => setTimeout(r, 0));
   assert.equal(noMeta.bar().hidden, true);
 });
+
+function makeStaleEnv({ pathname = '/docs/', slashOwner = '', toolPathPattern = null, jsVerSelector, localJsSrc = '', remoteHtml = '', spaOk = true } = {}) {
+  let spaCalls = 0;
+  let reloaded = 0;
+  const noop = () => {};
+  let barHidden = true;
+  let barText = '';
+  const staleBar = {
+    get hidden() { return barHidden; },
+    set hidden(v) { barHidden = v; },
+    querySelector: (s) => (s === '.stale-top-indicator__text'
+      ? { set textContent(v) { barText = v; }, get textContent() { return barText; } }
+      : null),
+  };
+  let clickRefresh = null;
+  const refreshBtn = {
+    classList: { add: noop, remove: noop },
+    addEventListener: (ev, fn) => { if (ev === 'click') clickRefresh = fn; },
+  };
+  const docEl = {
+    lang: 'en',
+    style: { setProperty: noop, removeProperty: noop, getPropertyValue: () => '' },
+    setAttribute: noop,
+    getAttribute: (k) => (k === 'data-theme' ? 'light' : ''),
+    classList: { toggle: noop, add: noop, remove: noop, contains: () => false },
+  };
+  const doc = {
+    documentElement: docEl,
+    body: {
+      classList: docEl.classList,
+      style: docEl.style,
+      getAttribute: (k) => (k === 'data-slash-owner' ? slashOwner : ''),
+      addEventListener: noop,
+    },
+    readyState: 'complete',
+    visibilityState: 'visible',
+    activeElement: null,
+    getElementById: (id) => (id === 'stale-page-indicator' ? staleBar : (id === 'stale-refresh-btn' ? refreshBtn : null)),
+    querySelector: (s) => {
+      if (s === 'meta[name="page-ver"]') return { getAttribute: () => 'v1' };
+      if (s === 'meta[name="machine-hash"]') return { getAttribute: () => 'h1' };
+      if (jsVerSelector && s === jsVerSelector && localJsSrc) return { getAttribute: () => localJsSrc };
+      return null;
+    },
+    querySelectorAll: () => [],
+    addEventListener: noop,
+  };
+  const win = {
+    SHIRONE_READER_CONFIG: {
+      lang: 'en',
+      staleCheck: {
+        ...(jsVerSelector ? { jsVerSelector } : {}),
+        ...(toolPathPattern ? { toolPathPattern } : {}),
+      },
+    },
+    innerWidth: 1280,
+    scrollY: 0,
+    pageYOffset: 0,
+    location: { pathname, search: '', hash: '', reload: () => { reloaded++; } },
+    localStorage: { getItem: () => null, setItem: noop, removeItem: noop },
+    sessionStorage: { getItem: () => null, setItem: noop, removeItem: noop },
+    matchMedia: () => ({ matches: false, addEventListener: noop }),
+    getComputedStyle: () => ({ getPropertyValue: () => '', backgroundColor: 'rgb(255, 255, 255)' }),
+    requestAnimationFrame: (fn) => fn(),
+    setTimeout: (fn) => { fn(); return 0; },
+    clearTimeout: noop,
+    fetch: async () => ({ ok: true, text: async () => remoteHtml }),
+    scrollTo: noop,
+    addEventListener: noop,
+    __spaApplyHtml: () => { spaCalls++; return Promise.resolve(spaOk); },
+    document: doc,
+  };
+  win.window = win;
+  const ctx = vm.createContext({
+    ...win,
+    navigator: { clipboard: { writeText: async () => {} } },
+    Set, Array, Math, Number, String, Boolean, Object, Promise, Date, RegExp,
+    console: { error: noop, warn: noop, log: noop },
+  });
+  vm.runInContext(JS, ctx);
+  return { win, bar: () => ({ hidden: barHidden, text: barText }), stats: () => ({ spaCalls, reloaded }), clickRefresh: () => clickRefresh?.() };
+}
+
+test('readVersionFromHtml honors custom jsVerSelector and ignores unrelated scripts', async () => {
+  const customSel = 'script[src*="custom-entry.js?v="]';
+  const matched = makeStaleEnv({
+    jsVerSelector: customSel,
+    localJsSrc: './assets/custom-entry.js?v=1',
+    remoteHtml: "<meta name=\"page-ver\" content=\"v1\"><meta name=\"machine-hash\" content=\"h1\"><script defer src='./assets/custom-entry.js?v=2'></script>",
+  });
+  const ignored = makeStaleEnv({
+    jsVerSelector: customSel,
+    localJsSrc: './assets/custom-entry.js?v=1',
+    remoteHtml: '<meta name="page-ver" content="v1"><meta name="machine-hash" content="h1"><script src="./assets/app.js?v=999"></script>',
+  });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(matched.bar().text, 'Viewing a cached page (script); click refresh to update');
+  assert.equal(ignored.bar().hidden, true);
+});
+
+test('tool pages hard-reload on content change while article pages apply SPA update', async () => {
+  const remoteContent = '<meta name="page-ver" content="v2"><meta name="machine-hash" content="h1">';
+  const remoteShell = '<meta name="page-ver" content="v1"><meta name="machine-hash" content="h2">';
+
+  const byAttr = makeStaleEnv({ slashOwner: 'tool', remoteHtml: remoteContent });
+  const byPath = makeStaleEnv({ pathname: '/site/tool/qsearch/', remoteHtml: remoteContent });
+  const byPattern = makeStaleEnv({ pathname: '/apps/demo/', toolPathPattern: '^/apps/', remoteHtml: remoteContent });
+  const toolShellOnly = makeStaleEnv({ slashOwner: 'tool', remoteHtml: remoteShell });
+  const article = makeStaleEnv({ pathname: '/notes/ch1/', remoteHtml: remoteContent });
+  await new Promise((r) => setTimeout(r, 0));
+
+  for (const env of [byAttr, byPath, byPattern]) {
+    assert.equal(env.bar().hidden, false);
+    assert.equal(env.stats().spaCalls, 0);
+    env.clickRefresh();
+    assert.equal(env.stats().reloaded, 1);
+  }
+  assert.equal(toolShellOnly.stats().spaCalls, 1);
+  assert.equal(toolShellOnly.stats().reloaded, 0);
+
+  article.clickRefresh();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(article.stats().spaCalls, 1);
+  assert.equal(article.stats().reloaded, 0);
+});

@@ -6,11 +6,13 @@
 !/.gitignore
 !/AGENTS.md
 !/ANCHORS.json
+!/FACTS.json
 !/HISTORY.md
 !/LICENSE
 !/README.md
 !/knobs.json
 !/package.json
+!/pnpm-lock.yaml
 !/secrets.json
 
 # ---- package source & tests ----
@@ -18,7 +20,9 @@
 !/src/math.css
 !/src/shirone-reader.css
 !/src/shirone-reader.js
+!/src/shell.mjs
 !/test/reader.test.mjs
+!/test/shell.test.mjs
 
 # ---- questions ----
 !/questions/01-example.md
@@ -26,6 +30,7 @@
 # ---- local hooks & gates ----
 !/reflect-local/check_whitelist.py
 !/reflect-local/hook.py
+!/reflect-local/principles.json
 
 # ---- Einfacht sealed core ----
 !/zreflect/SEAL.json

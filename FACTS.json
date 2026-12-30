@@ -1,0 +1,40 @@
+{
+ "facts": {
+  "export_count": {
+   "value": 7,
+   "steps": [
+    {
+     "argv": [
+      "python3",
+      "-c",
+      "import json; print(len(json.load(open('package.json', encoding='utf-8'))['exports']))"
+     ]
+    }
+   ]
+  },
+  "tarball_files": {
+   "value": 8,
+   "steps": [
+    {
+     "argv": [
+      "python3",
+      "-c",
+      "import json, subprocess; print(len(json.loads(subprocess.check_output(['pnpm', 'pack', '--dry-run', '--json'], text=True))['files']))"
+     ]
+    }
+   ]
+  },
+  "test_count": {
+   "value": 11,
+   "steps": [
+    {
+     "argv": [
+      "python3",
+      "-c",
+      "import re, subprocess; out = subprocess.check_output(['node', '--test', 'test/'], text=True); m = re.search(r'pass (\\d+)', out); assert m; print(m.group(1))"
+     ]
+    }
+   ]
+  }
+ }
+}

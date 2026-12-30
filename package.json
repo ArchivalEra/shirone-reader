@@ -4,6 +4,7 @@
   "description": "Framework-agnostic, zero-dependency Material 3 Expressive reader CSS + JS with built-in i18n and configurable stale-page detection.",
   "license": "MIT",
   "type": "module",
+  "packageManager": "pnpm@12.30.1",
   "sideEffects": [
     "*.css",
     "./src/shirone-reader.js"
@@ -13,6 +14,7 @@
     "./math.css": "./src/math.css",
     "./glossary.css": "./src/glossary.css",
     "./js": "./src/shirone-reader.js",
+    "./shell": "./src/shell.mjs",
     "./package.json": "./package.json",
     "./LICENSE": "./LICENSE"
   },

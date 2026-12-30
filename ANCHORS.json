@@ -3,7 +3,8 @@
   "knobs_sha256": "a3443d18f73231b23bc5600076aef76adf3ca9362ba2076c6310fe56f6bfe619",
   "local_scripts": {
     "reflect-local/check_whitelist.py": "f168396543c6366f927c821b12cefd1020a292c69383299b9f931a5b76b38889",
-    "reflect-local/hook.py": "4d32a1c412dcea2fcecd328cf89753d8fed43025118dd377678370296424ecf3"
+    "reflect-local/hook.py": "4d32a1c412dcea2fcecd328cf89753d8fed43025118dd377678370296424ecf3",
+    "reflect-local/principles.json": "16ddba856a8ba6cb740297217a797befcc163946cfdee26586db9a266daca736"
   },
   "policy_files": {
     "secrets.json": "c7ed659a683c9d38be547b1cf0ef9ac173126dcee7a01cdd752408b5d68e8eac"
