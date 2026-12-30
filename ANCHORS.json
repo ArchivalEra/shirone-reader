@@ -1,0 +1,18 @@
+{
+  "approver_pub": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAvf9ckQEI6CkK30ookgtqjT6I3H0PXzo6ov25212pyDQ=\n-----END PUBLIC KEY-----\n",
+  "knobs_sha256": "a3443d18f73231b23bc5600076aef76adf3ca9362ba2076c6310fe56f6bfe619",
+  "local_scripts": {
+    "reflect-local/check_whitelist.py": "f168396543c6366f927c821b12cefd1020a292c69383299b9f931a5b76b38889",
+    "reflect-local/hook.py": "4d32a1c412dcea2fcecd328cf89753d8fed43025118dd377678370296424ecf3"
+  },
+  "policy_files": {
+    "secrets.json": "c7ed659a683c9d38be547b1cf0ef9ac173126dcee7a01cdd752408b5d68e8eac"
+  },
+  "questions": {
+    "questions/01-example.md": "503052d761597bcf6bd8adab1c18fc97d0859b1c7373463d43e2b3149e46a72e"
+  },
+  "repo": "ArchivalEra/shirone-reader",
+  "revoked_ids": [],
+  "schema": 2,
+  "suite_tree_sha256": "cafe584b17c1a53711d8459fd1086d6b7e7637d227aed8735aa415aae34673b0"
+}

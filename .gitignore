@@ -1,0 +1,54 @@
+*
+!*/
+# Strict exact-file whitelist (no wildcards; every tracked file must be listed explicitly).
+
+# ---- repository root ----
+!/.gitignore
+!/AGENTS.md
+!/ANCHORS.json
+!/HISTORY.md
+!/LICENSE
+!/README.md
+!/knobs.json
+!/package.json
+!/secrets.json
+
+# ---- package source & tests ----
+!/src/glossary.css
+!/src/math.css
+!/src/shirone-reader.css
+!/src/shirone-reader.js
+!/test/reader.test.mjs
+
+# ---- questions ----
+!/questions/01-example.md
+
+# ---- local hooks & gates ----
+!/reflect-local/check_whitelist.py
+!/reflect-local/hook.py
+
+# ---- Einfacht sealed core ----
+!/zreflect/SEAL.json
+!/zreflect/check_facts.py
+!/zreflect/check_facts_replay.py
+!/zreflect/check_history.py
+!/zreflect/check_i18n.py
+!/zreflect/check_questions.py
+!/zreflect/check_readme_sync.py
+!/zreflect/check_secrets.py
+!/zreflect/check_snapshots.py
+!/zreflect/check_stale.py
+!/zreflect/doc.py
+!/zreflect/doctor.py
+!/zreflect/facts.py
+!/zreflect/harness.py
+!/zreflect/hook.py.tmpl
+!/zreflect/i18n.py
+!/zreflect/knobs.py
+!/zreflect/lang/de.json
+!/zreflect/lang/en.json
+!/zreflect/lang/zh.json
+!/zreflect/next.py
+!/zreflect/steps.py
+!/zreflect/trust.py
+!/zreflect/trust_core.py
