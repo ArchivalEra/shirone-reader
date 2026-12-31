@@ -11,6 +11,7 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     outputs:
+      pkg_name: ${{ steps.meta.outputs.pkg_name }}
       version: ${{ steps.meta.outputs.version }}
       tarball: ${{ steps.meta.outputs.tarball }}
     steps:
@@ -46,7 +47,10 @@ jobs:
             echo "FAIL: tag ${GITHUB_REF_NAME} does not match package.json version ${pkg_ver}" >&2
             exit 1
           fi
-          tarball="${pkg_name}-${pkg_ver}.tgz"
+          slug_name="${pkg_name#@}"
+          slug_name="${slug_name//\//-}"
+          tarball="${slug_name}-${pkg_ver}.tgz"
+          echo "pkg_name=${pkg_name}" >> "$GITHUB_OUTPUT"
           echo "version=${pkg_ver}" >> "$GITHUB_OUTPUT"
           echo "tarball=${tarball}" >> "$GITHUB_OUTPUT"
 
@@ -102,8 +106,61 @@ jobs:
         run: |
           set -euo pipefail
           (cd dist-pkg && sha256sum "${TARBALL}" > "${TARBALL}.sha256")
-          gh release create "${GITHUB_REF_NAME}" \
-            "dist-pkg/${TARBALL}" \
-            "dist-pkg/${TARBALL}.sha256" \
-            --title "${GITHUB_REF_NAME}" \
-            --generate-notes
+          notes="$(printf 'Install via pnpm:\n\n```bash\npnpm add %s@%s\n# or from GitHub Release tarball:\npnpm add https://github.com/%s/releases/download/%s/%s\n```\n' "${{ needs.verify.outputs.pkg_name }}" "${{ needs.verify.outputs.version }}" "${GH_REPO}" "${GITHUB_REF_NAME}" "${TARBALL}")"
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            echo "::notice::GitHub Release ${GITHUB_REF_NAME} already exists; skipping create."
+          else
+            gh release create "${GITHUB_REF_NAME}" \
+              "dist-pkg/${TARBALL}" \
+              "dist-pkg/${TARBALL}.sha256" \
+              --title "${GITHUB_REF_NAME}" \
+              --notes "${notes}" \
+              --generate-notes
+          fi
+
+  npm-publish:
+    needs: [verify, github-release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 26
+          check-latest: true
+
+      - name: Download verified tarball
+        uses: actions/download-artifact@v4
+        with:
+          name: release-tarball
+          path: dist-pkg
+
+      - name: Stage verified tarball on npm (OIDC Trusted Publishing; human approves with 2FA)
+        env:
+          PKG_NAME: ${{ needs.verify.outputs.pkg_name }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          TARBALL: ${{ needs.verify.outputs.tarball }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "npm version: $(npm --version)"
+          if npm view "${PKG_NAME}@${VERSION}" version --registry https://registry.npmjs.org/ >/dev/null 2>&1; then
+            echo "::notice::${PKG_NAME}@${VERSION} is already published on npm; skipping."
+            exit 0
+          fi
+          if [ -n "${NPM_TOKEN:-}" ]; then
+            NODE_AUTH_TOKEN="${NPM_TOKEN}" npm stage publish "./dist-pkg/${TARBALL}" \
+              --registry https://registry.npmjs.org/ \
+              --provenance \
+              --access public
+          else
+            # Uses npm Trusted Publishing (OIDC) staged publishing via id-token: write
+            npm stage publish "./dist-pkg/${TARBALL}" \
+              --registry https://registry.npmjs.org/ \
+              --provenance \
+              --access public
+          fi
+          echo "::notice::Staged ${PKG_NAME}@${VERSION} on npm. Approve with 2FA via npmjs.com or: npm stage approve <stage-id>"

@@ -2,7 +2,11 @@
   "name": "shirone-reader",
   "version": "0.2.1",
   "description": "Framework-agnostic, zero-dependency Material 3 Expressive reader CSS + JS with built-in i18n and configurable stale-page detection.",
+  "author": "ArchivalEra",
   "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "packageManager": "pnpm@12.30.1",
   "sideEffects": [
