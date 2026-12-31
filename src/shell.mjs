@@ -11,19 +11,125 @@ const DEFAULT_SWATCHES = [
   { hue: 280, name: "Violet" },
 ];
 const PAPER_PRESETS = [
-  { id: "gray", label: "Gray", swatch: "#eef0f2" },
-  { id: "green", label: "Green", swatch: "#e5efe4" },
-  { id: "cream", label: "Cream", swatch: "#f5efe2" },
-  { id: "dark", label: "Dark", swatch: "#17181c" },
+  { id: "gray", swatch: "#eef0f2" },
+  { id: "green", swatch: "#e5efe4" },
+  { id: "cream", swatch: "#f5efe2" },
+  { id: "dark", swatch: "#17181c" },
 ];
-const READING_WIDTHS = [
-  { id: "default", label: "Default" },
-  { id: "wide", label: "Wide" },
-  { id: "full", label: "Full" },
-];
+const READING_WIDTHS = ["default", "wide", "full"];
 const GENERAL_PUNCT_START = 0x2000;
 const GENERAL_PUNCT_END = 0x206f;
-const ANSWER_DETAILS_RE = /<details\b[^>]*\bdata-answer\b/i;
+const ANSWER_DETAILS_RE = /<details\b[^>]*\bdata-answer\b/gi;
+const EXPANDED_GROUP_RE = /\bdrawer-nav-group\b[^"]*\bexpanded\b/;
+const SHELL_I18N = {
+  en: {
+    collapseSidebar: "Collapse sidebar",
+    toggleSidebar: "Toggle sidebar",
+    expandAll: "Expand all",
+    collapseAll: "Collapse all",
+    breadcrumb: "Breadcrumb",
+    refresh: "Refresh",
+    themeSettings: "Theme settings",
+    theme: "Theme",
+    resetTheme: "Reset theme",
+    reset: "Reset",
+    mode: "Mode",
+    light: "Light",
+    dark: "Dark",
+    paper: "Paper",
+    papers: { gray: "Gray", green: "Green", cream: "Cream", dark: "Dark" },
+    width: "Width",
+    widths: { default: "Default", wide: "Wide", full: "Full" },
+    hideSidebar: "Hide sidebar",
+    hideToc: "Hide TOC",
+    hue: "Hue",
+    presets: "Presets",
+    swatches: { Blue: "Blue", Cyan: "Cyan", Green: "Green", Amber: "Amber", Rose: "Rose", Violet: "Violet" },
+    random: "Random",
+    font: "Font",
+    answerCount: (n) => `${n} ${n === 1 ? "item" : "items"}`,
+    answerToggle: "Toggle answers",
+    answerMenu: "Answer display options",
+    answerHidden: "Hide all answers",
+    answerCollapsed: "Collapse all answers",
+    answerExpanded: "Expand all answers",
+  },
+  zh: {
+    collapseSidebar: "收起侧栏",
+    toggleSidebar: "切换侧栏",
+    expandAll: "全部展开",
+    collapseAll: "全部收起",
+    breadcrumb: "面包屑导航",
+    refresh: "刷新",
+    themeSettings: "主题设置",
+    theme: "主题",
+    resetTheme: "重置主题",
+    reset: "重置",
+    mode: "模式",
+    light: "浅色",
+    dark: "深色",
+    paper: "纸色",
+    papers: { gray: "灰", green: "绿", cream: "米", dark: "暗" },
+    width: "宽度",
+    widths: { default: "默认", wide: "宽屏", full: "铺满" },
+    hideSidebar: "隐藏侧栏",
+    hideToc: "隐藏目录",
+    hue: "色相",
+    presets: "预设",
+    swatches: { Blue: "蓝", Cyan: "青", Green: "绿", Amber: "琥珀", Rose: "玫瑰", Violet: "紫罗兰" },
+    random: "随机",
+    font: "字号",
+    answerCount: (n) => `${n}题`,
+    answerToggle: "切换全部答案",
+    answerMenu: "答案显示选项",
+    answerHidden: "隐藏全部答案",
+    answerCollapsed: "收起全部答案",
+    answerExpanded: "展开全部答案",
+  },
+  de: {
+    collapseSidebar: "Seitenleiste zuklappen",
+    toggleSidebar: "Seitenleiste umschalten",
+    expandAll: "Alle aufklappen",
+    collapseAll: "Alle zuklappen",
+    breadcrumb: "Brotkrümelnavigation",
+    refresh: "Aktualisieren",
+    themeSettings: "Designeinstellungen",
+    theme: "Design",
+    resetTheme: "Design zurücksetzen",
+    reset: "Zurücksetzen",
+    mode: "Modus",
+    light: "Hell",
+    dark: "Dunkel",
+    paper: "Papier",
+    papers: { gray: "Grau", green: "Grün", cream: "Creme", dark: "Dunkel" },
+    width: "Breite",
+    widths: { default: "Standard", wide: "Breit", full: "Voll" },
+    hideSidebar: "Seitenleiste ausblenden",
+    hideToc: "Inhalt ausblenden",
+    hue: "Farbton",
+    presets: "Vorlagen",
+    swatches: { Blue: "Blau", Cyan: "Cyan", Green: "Grün", Amber: "Bernstein", Rose: "Rose", Violet: "Violett" },
+    random: "Zufall",
+    font: "Schrift",
+    answerCount: (n) => `${n} ${n === 1 ? "Aufgabe" : "Aufgaben"}`,
+    answerToggle: "Antworten umschalten",
+    answerMenu: "Antwortanzeige",
+    answerHidden: "Alle Antworten ausblenden",
+    answerCollapsed: "Alle Antworten zuklappen",
+    answerExpanded: "Alle Antworten aufklappen",
+  },
+};
+
+function resolveShellLang(lang) {
+  const raw = String(lang || "en").toLowerCase();
+  if (raw.startsWith("zh")) return "zh";
+  if (raw.startsWith("de")) return "de";
+  return "en";
+}
+
+function getShellLabels(lang) {
+  return SHELL_I18N[resolveShellLang(lang)];
+}
 
 // Default Latin unicode-range explicitly excluding General Punctuation (U+2000-206F)
 // so Latin webfonts never hijack CJK quotation marks, em-dashes, or ellipses.
@@ -178,48 +284,49 @@ export function renderBreadcrumbs(breadcrumbs) {
   }).join("");
 }
 
-function renderPaletteControls(mode = "article") {
+function renderPaletteControls(mode = "article", lang = "en") {
+  const t = getShellLabels(lang);
   const swatches = DEFAULT_SWATCHES.map(
     (s) => `<button class="palette-swatch-item" type="button" data-hue="${s.hue}">`
       + `<span class="palette-swatch-dot" style="background:hsl(${s.hue},75%,45%)"></span>`
-      + `<span class="palette-swatch-name">${escapeHtml(s.name)}</span></button>`,
+      + `<span class="palette-swatch-name">${escapeHtml(t.swatches[s.name] || s.name)}</span></button>`,
   ).join("");
   const papers = PAPER_PRESETS.map(
     (p) => `<button class="palette-paper-btn" type="button" data-paper-set="${p.id}" aria-pressed="false">`
       + `<span class="palette-paper-dot" style="background:${p.swatch}"></span>`
-      + `<span>${escapeHtml(p.label)}</span></button>`,
+      + `<span>${escapeHtml(t.papers[p.id] || p.id)}</span></button>`,
   ).join("");
   const articleLayoutControls = mode === "article"
-    ? `<div class="palette-mode-row"><span class="palette-mode-label">Width</span>`
+    ? `<div class="palette-mode-row"><span class="palette-mode-label">${escapeHtml(t.width)}</span>`
       + `<div class="palette-mode-switch">`
       + READING_WIDTHS.map(
-        (w) => `<button class="palette-width-btn" type="button" data-reading-width-set="${w.id}" aria-pressed="false">${escapeHtml(w.label)}</button>`,
+        (id) => `<button class="palette-width-btn" type="button" data-reading-width-set="${id}" aria-pressed="false">${escapeHtml(t.widths[id] || id)}</button>`,
       ).join("")
       + `</div></div>`
       + `<div class="palette-layout-row">`
-      + `<button class="palette-pref-btn" type="button" data-toggle-pref="hide-sidebar" aria-pressed="false">Hide sidebar</button>`
-      + `<button class="palette-pref-btn" type="button" data-toggle-pref="hide-toc" aria-pressed="false">Hide TOC</button>`
+      + `<button class="palette-pref-btn" type="button" data-toggle-pref="hide-sidebar" aria-pressed="false">${escapeHtml(t.hideSidebar)}</button>`
+      + `<button class="palette-pref-btn" type="button" data-toggle-pref="hide-toc" aria-pressed="false">${escapeHtml(t.hideToc)}</button>`
       + `</div>`
     : "";
-  return `<button id="palette-toggle" class="m3-icon-btn" type="button" aria-label="Theme settings" aria-expanded="false" aria-controls="palette-popover">Aa</button>`
-    + `<div id="palette-popover" class="palette-popover" role="dialog" aria-label="Theme settings">`
-    + `<div class="palette-header"><span class="palette-title">Theme</span>`
-    + `<button id="palette-reset-btn" class="palette-reset-btn" type="button" aria-label="Reset theme">Reset</button></div>`
-    + `<div class="palette-mode-row"><span class="palette-mode-label">Mode</span>`
+  return `<button id="palette-toggle" class="m3-icon-btn" type="button" aria-label="${escapeHtml(t.themeSettings)}" aria-expanded="false" aria-controls="palette-popover">Aa</button>`
+    + `<div id="palette-popover" class="palette-popover" role="dialog" aria-label="${escapeHtml(t.themeSettings)}">`
+    + `<div class="palette-header"><span class="palette-title">${escapeHtml(t.theme)}</span>`
+    + `<button id="palette-reset-btn" class="palette-reset-btn" type="button" aria-label="${escapeHtml(t.resetTheme)}">${escapeHtml(t.reset)}</button></div>`
+    + `<div class="palette-mode-row"><span class="palette-mode-label">${escapeHtml(t.mode)}</span>`
     + `<div class="palette-mode-switch">`
-    + `<button class="palette-mode-btn" type="button" data-theme-set="light" aria-pressed="false">Light</button>`
-    + `<button class="palette-mode-btn" type="button" data-theme-set="dark" aria-pressed="false">Dark</button>`
+    + `<button class="palette-mode-btn" type="button" data-theme-set="light" aria-pressed="false">${escapeHtml(t.light)}</button>`
+    + `<button class="palette-mode-btn" type="button" data-theme-set="dark" aria-pressed="false">${escapeHtml(t.dark)}</button>`
     + `</div></div>`
-    + `<div class="palette-paper-row"><span class="palette-mode-label">Paper</span>`
+    + `<div class="palette-paper-row"><span class="palette-mode-label">${escapeHtml(t.paper)}</span>`
     + `<div class="palette-paper-grid">${papers}</div></div>`
     + articleLayoutControls
-    + `<div class="palette-current-row"><span id="palette-hue-badge" class="palette-hue-badge">Hue 248°</span>`
+    + `<div class="palette-current-row"><span id="palette-hue-badge" class="palette-hue-badge">${escapeHtml(t.hue)} 248°</span>`
     + `<span class="palette-color-dot" aria-hidden="true"></span></div>`
-    + `<div class="palette-slider-container"><label class="palette-slider-label" for="hue-slider">Hue</label>`
+    + `<div class="palette-slider-container"><label class="palette-slider-label" for="hue-slider">${escapeHtml(t.hue)}</label>`
     + `<input id="hue-slider" class="palette-slider" type="range" min="0" max="359" value="248"></div>`
-    + `<div class="palette-swatches-title">Presets</div><div class="palette-swatches-grid">${swatches}</div>`
-    + `<button id="palette-random-btn" class="drawer-action-btn" type="button">Random</button>`
-    + `<div class="palette-slider-container"><label class="palette-slider-label" for="font-size-slider">Font</label>`
+    + `<div class="palette-swatches-title">${escapeHtml(t.presets)}</div><div class="palette-swatches-grid">${swatches}</div>`
+    + `<button id="palette-random-btn" class="drawer-action-btn" type="button">${escapeHtml(t.random)}</button>`
+    + `<div class="palette-slider-container"><label class="palette-slider-label" for="font-size-slider">${escapeHtml(t.font)}</label>`
     + `<input id="font-size-slider" class="palette-slider" type="range" min="14" max="25" value="16">`
     + `<span id="font-size-value" class="palette-font-value">16px</span></div>`
     + `<div id="font-sample" class="palette-font-sample">Aa Bb 0123</div>`
@@ -228,12 +335,26 @@ function renderPaletteControls(mode = "article") {
 
 function renderAnswerToggleSlot(options, mode) {
   if (mode === "tool" || options.includeAnswerToggle === false) return "";
-  const hasAnswers = ANSWER_DETAILS_RE.test(options.contentHtml || "");
+  const matches = String(options.contentHtml || "").match(ANSWER_DETAILS_RE);
+  const answerCount = matches ? matches.length : 0;
+  const hasAnswers = answerCount > 0;
   if (options.includeAnswerToggle !== true && !hasAnswers) return "";
+  const t = getShellLabels(options.lang);
   const hiddenAttr = hasAnswers ? "" : ' hidden aria-hidden="true"';
-  return `<button id="answer-toggle-btn" class="m3-icon-btn answer-toggle-btn" type="button" data-answer-toggle aria-pressed="false" aria-label="Show answers"${hiddenAttr}>`
-    + `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>`
-    + `</button>`;
+  const countText = escapeHtml(t.answerCount(answerCount));
+  return `<div id="answer-control" class="answer-split-control" data-answer-state-current="collapsed"${hiddenAttr}>`
+    + `<button id="answer-toggle-btn" class="answer-split-main" type="button" data-answer-toggle aria-pressed="false" aria-label="${escapeHtml(t.answerToggle)}"${hiddenAttr}>`
+    + `<span id="answer-toggle-count" class="answer-split-count">${countText}</span>`
+    + `</button>`
+    + `<button id="answer-menu-btn" class="answer-split-caret" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="answer-menu" aria-label="${escapeHtml(t.answerMenu)}">`
+    + `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`
+    + `</button>`
+    + `<div id="answer-menu" class="answer-menu" role="menu" aria-label="${escapeHtml(t.answerMenu)}" hidden>`
+    + `<button class="answer-menu-item" type="button" role="menuitemradio" data-answer-state="hidden" aria-checked="false">${escapeHtml(t.answerHidden)}</button>`
+    + `<button class="answer-menu-item active" type="button" role="menuitemradio" data-answer-state="collapsed" aria-checked="true">${escapeHtml(t.answerCollapsed)}</button>`
+    + `<button class="answer-menu-item" type="button" role="menuitemradio" data-answer-state="expanded" aria-checked="false">${escapeHtml(t.answerExpanded)}</button>`
+    + `</div>`
+    + `</div>`;
 }
 
 function renderDockSlot(options, mode) {
@@ -250,20 +371,25 @@ function renderPrefsBootScript(options, mode) {
   if (options.includePrefsBootScript === false) return "";
   const prefix = String(options.storagePrefix || options.readerConfig?.storagePrefix || "shirone");
   const payload = serializeJsonForScript({ prefix, mode });
-  return `<script>(function(){try{var c=${payload},m=c.mode,p=c.prefix+":"+m+":",r=document.documentElement,modes={light:"light",gray:"light",green:"light",cream:"light",dark:"dark"};`
-    + `var t=localStorage.getItem(p+"theme")||localStorage.getItem("theme");`
+  return `<script>(function(){try{var c=${payload},m=c.mode,g=c.prefix+":",p=g+m+":",r=document.documentElement,modes={light:"light",gray:"light",green:"light",cream:"light",dark:"dark"};`
+    + `var rd=function(b,l){var v=localStorage.getItem(g+b);if(v!==null)return v;v=localStorage.getItem(p+b);if(v!==null)return v;return l?localStorage.getItem(l):null;};`
+    + `var t=rd("theme","theme");`
     + `if(!t||!modes[t])t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";`
     + `r.setAttribute("data-theme",t);r.setAttribute("data-mode",modes[t]);`
+    + `var h=rd("theme-hue","theme-hue");if(h!==null){var hn=parseInt(h,10);if(!isNaN(hn)){r.style.setProperty("--hue",hn);r.style.setProperty("--primary-h",hn);}}`
+    + `var fs=rd("font-size","site-font-size");if(fs!==null){var fn=parseInt(fs,10);if(!isNaN(fn)){fn=Math.max(14,Math.min(25,fn));r.style.fontSize=fn+"px";r.style.setProperty("--base-font-size",fn+"px");}}`
+    + `var sw=localStorage.getItem(p+"sidebar-width")||localStorage.getItem("shirone-sidebar-width");if(sw!==null&&window.innerWidth>860){var sn=parseInt(sw,10);if(!isNaN(sn)&&sn>=240&&sn<=580)r.style.setProperty("--sidebar-width",sn+"px");}`
     + `if(m==="article"){var w=localStorage.getItem(p+"reading-width");if(w==="default"||w==="wide"||w==="full")r.setAttribute("data-reading-width",w);`
     + `var hs=localStorage.getItem(p+"hide-sidebar");if(hs==="1")r.setAttribute("data-hide-sidebar","1");`
     + `var ht=localStorage.getItem(p+"hide-toc");if(ht==="1")r.setAttribute("data-hide-toc","1");}`
     + `}catch(_e){}document.documentElement.setAttribute("prefs-ready","");})();</script>`;
 }
 
-function renderStaleIndicator() {
+function renderStaleIndicator(lang = "en") {
+  const t = getShellLabels(lang);
   return `<div id="stale-page-indicator" class="stale-top-indicator" role="status" aria-live="polite" hidden>`
     + `<span class="stale-top-indicator__text"></span>`
-    + `<button id="stale-refresh-btn" class="m3-icon-btn stale-top-indicator__btn" type="button" aria-label="Refresh">`
+    + `<button id="stale-refresh-btn" class="m3-icon-btn stale-top-indicator__btn" type="button" aria-label="${escapeHtml(t.refresh)}">`
     + `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>`
     + `</button></div>`;
 }
@@ -343,6 +469,7 @@ export function renderShell(options) {
   }
   const mode = options.mode === "tool" ? "tool" : "article";
   const lang = options.lang || "en";
+  const t = getShellLabels(lang);
   const siteTitle = options.siteTitle || options.title;
   const homeHref = options.siteHomeHref || "./";
   const htmlAttrs = {
@@ -351,10 +478,10 @@ export function renderShell(options) {
   };
   const bodyAttrs = resolveBodyAttrs({ ...options, mode });
   const crumbsMarkup = renderBreadcrumbs(options.breadcrumbs);
-  const staleHtml = options.includeStaleIndicator === false ? "" : renderStaleIndicator();
+  const staleHtml = options.includeStaleIndicator === false ? "" : renderStaleIndicator(lang);
   const answerToggleHtml = renderAnswerToggleSlot(options, mode);
   const headerActionsHtml = options.headerActionsHtml || "";
-  const paletteHtml = options.includePalette === false ? "" : renderPaletteControls(mode);
+  const paletteHtml = options.includePalette === false ? "" : renderPaletteControls(mode, lang);
   const footerMarkup = options.footerHtml ? `<footer class="site-footer">${options.footerHtml}</footer>` : "";
   const dockMarkup = renderDockSlot(options, mode);
   const configScript = options.readerConfig
@@ -370,7 +497,7 @@ export function renderShell(options) {
       : `<header class="m3-top-app-bar tool-top-bar">
         <div class="top-bar-left">
           <a href="${escapeHtml(homeHref)}" class="tool-brand-title">${escapeHtml(siteTitle)}</a>
-          <nav class="top-bar-breadcrumbs" aria-label="Breadcrumb">${crumbsMarkup}</nav>
+          <nav class="top-bar-breadcrumbs" aria-label="${escapeHtml(t.breadcrumb)}">${crumbsMarkup}</nav>
         </div>
         <div class="top-bar-right">${headerActionsHtml}${staleHtml}${paletteHtml}</div>
       </header>`;
@@ -395,6 +522,8 @@ export function renderShell(options) {
   }
 
   const navMarkup = options.navHtml !== undefined ? options.navHtml : renderNav(options.nav);
+  const hasExpandedGroup = EXPANDED_GROUP_RE.test(navMarkup);
+  const toggleAllInitial = hasExpandedGroup ? t.collapseAll : t.expandAll;
   const tocMarkup = options.tocHtml ? `<aside class="m3-toc">${options.tocHtml}</aside>` : "";
 
   return `<!doctype html>
@@ -407,10 +536,10 @@ export function renderShell(options) {
     <aside id="m3-drawer" class="m3-drawer">
       <div class="drawer-header-brand">
         <a href="${escapeHtml(homeHref)}" class="sidebar-brand"><span class="sidebar-brand-text">${escapeHtml(siteTitle)}</span></a>
-        <button id="drawer-collapse-btn" class="m3-icon-btn drawer-collapse-btn" type="button" aria-label="Collapse sidebar">×</button>
+        <button id="drawer-collapse-btn" class="m3-icon-btn drawer-collapse-btn" type="button" aria-label="${escapeHtml(t.collapseSidebar)}">×</button>
       </div>
       <div class="drawer-header-toolbar">
-        <button id="toggle-all-groups-btn" class="drawer-action-btn" type="button"><span id="toggle-all-text">Expand all</span></button>
+        <button id="toggle-all-groups-btn" class="drawer-action-btn" type="button"><span id="toggle-all-text">${escapeHtml(toggleAllInitial)}</span></button>
       </div>
       <div class="drawer-nav-scroll-area">${navMarkup}</div>
       <div id="sidebar-resizer" class="sidebar-resizer" role="separator" aria-orientation="vertical"></div>
@@ -419,9 +548,9 @@ export function renderShell(options) {
     <div class="main-column">
       <header class="m3-top-app-bar">
         <div class="top-bar-left">
-          <button id="drawer-toggle" class="m3-icon-btn" type="button" aria-label="Toggle sidebar">☰</button>
+          <button id="drawer-toggle" class="m3-icon-btn" type="button" aria-label="${escapeHtml(t.toggleSidebar)}">☰</button>
           <a href="${escapeHtml(homeHref)}" class="top-bar-mobile-title">${escapeHtml(siteTitle)}</a>
-          <nav class="top-bar-breadcrumbs" aria-label="Breadcrumb">${crumbsMarkup}</nav>
+          <nav class="top-bar-breadcrumbs" aria-label="${escapeHtml(t.breadcrumb)}">${crumbsMarkup}</nav>
         </div>
         <div class="top-bar-right">${headerActionsHtml}${answerToggleHtml}${staleHtml}${paletteHtml}</div>
       </header>

@@ -127,6 +127,10 @@ test('renderShell emits article data-shell-mode, prefs boot script, paper preset
   assert.match(plain, /<body data-shell-mode="article">/);
   assert.ok(plain.includes('prefs-ready'));
   assert.ok(plain.includes('data-mode'));
+  assert.ok(plain.includes('"--hue"'));
+  assert.ok(plain.includes('"--primary-h"'));
+  assert.ok(plain.includes('"--base-font-size"'));
+  assert.ok(plain.includes('"--sidebar-width"'));
   assert.ok(plain.includes('data-paper-set="gray"'));
   assert.ok(plain.includes('data-paper-set="green"'));
   assert.ok(plain.includes('data-paper-set="cream"'));
@@ -137,12 +141,25 @@ test('renderShell emits article data-shell-mode, prefs boot script, paper preset
 
   const withAnswer = renderShell({
     title: 'Quiz',
-    contentHtml: '<details data-answer><summary>Answer</summary><p>42</p></details>',
+    lang: 'zh',
+    contentHtml: '<details data-answer><summary>Answer 1</summary><p>42</p></details><details data-answer><summary>Answer 2</summary><p>99</p></details>',
     dockHtml: '<div id="dock">hi</div>',
   });
+  assert.ok(withAnswer.includes('id="answer-control"'));
   assert.ok(withAnswer.includes('id="answer-toggle-btn"'));
-  assert.ok(!withAnswer.includes('id="answer-toggle-btn" class="m3-icon-btn answer-toggle-btn" type="button" data-answer-toggle aria-pressed="false" aria-label="Show answers" hidden'));
+  assert.ok(withAnswer.includes('<span id="answer-toggle-count" class="answer-split-count">2题</span>'));
+  assert.ok(withAnswer.includes('aria-haspopup="menu"'));
+  assert.ok(withAnswer.includes('role="menuitemradio" data-answer-state="hidden" aria-checked="false">隐藏全部答案</button>'));
+  assert.ok(withAnswer.includes('role="menuitemradio" data-answer-state="collapsed" aria-checked="true">收起全部答案</button>'));
+  assert.ok(withAnswer.includes('role="menuitemradio" data-answer-state="expanded" aria-checked="false">展开全部答案</button>'));
   assert.ok(withAnswer.includes('data-reader-dock'));
+
+  const toolWithAnswer = renderToolShell({
+    title: 'Tool Quiz',
+    contentHtml: '<details data-answer><summary>A</summary><p>1</p></details>',
+  });
+  assert.ok(!toolWithAnswer.includes('id="answer-control"'));
+  assert.ok(!toolWithAnswer.includes('id="answer-toggle-btn"'));
 
   const optInHidden = renderShell({
     title: 'SPA Shell',
@@ -184,7 +201,10 @@ test('renderShell validates required title and body attribute names', () => {
 
 test('renderShell emits every core DOM hook ID expected by shirone-reader.js and CSS', () => {
   const html = renderShell({ title: 'Contract', contentHtml: '<p>x</p>', tocHtml: '<nav></nav>', footerHtml: '<p>f</p>' });
-  const optionalExternalIds = new Set(['search-panel', 'search-toggle', 'answer-toggle-btn']);
+  const optionalExternalIds = new Set([
+    'search-panel', 'search-toggle',
+    'answer-control', 'answer-toggle-btn', 'answer-toggle-count', 'answer-menu-btn', 'answer-menu',
+  ]);
   const jsIds = [...new Set([...CORE_JS.matchAll(/getElementById\("([^"]+)"\)/g)].map((m) => m[1]))]
     .filter((id) => !optionalExternalIds.has(id));
   for (const id of jsIds) {
@@ -200,4 +220,36 @@ test('renderShell emits every core DOM hook ID expected by shirone-reader.js and
     assert.ok(html.includes(bare), `renderShell missing class ${cls}`);
     assert.match(CORE_CSS, new RegExp(`\\${cls}\\b`), `shirone-reader.css missing selector ${cls}`);
   }
+});
+
+test('renderShell localizes sidebar, toggle-all initial state, aria-labels, and palette controls for zh-CN', () => {
+  const expandedHtml = renderShell({
+    title: '课程',
+    lang: 'zh-CN',
+    nav: [{ label: '第一章', expanded: true, children: [{ label: '第一节', href: './s1/' }] }],
+    contentHtml: '<p>正文</p>',
+  });
+  assert.ok(expandedHtml.includes('<span id="toggle-all-text">全部收起</span>'));
+  assert.ok(expandedHtml.includes('aria-label="收起侧栏"'));
+  assert.ok(expandedHtml.includes('aria-label="切换侧栏"'));
+  assert.ok(expandedHtml.includes('aria-label="主题设置"'));
+  assert.ok(expandedHtml.includes('<span class="palette-title">主题</span>'));
+  assert.ok(expandedHtml.includes('>重置</button>'));
+  assert.ok(expandedHtml.includes('>模式</span>'));
+  assert.ok(expandedHtml.includes('>浅色</button>'));
+  assert.ok(expandedHtml.includes('>深色</button>'));
+  assert.ok(expandedHtml.includes('>纸色</span>'));
+  for (const label of ['灰', '绿', '米', '暗', '宽度', '默认', '宽屏', '铺满', '隐藏侧栏', '隐藏目录', '色相', '预设', '随机', '字号']) {
+    assert.ok(expandedHtml.includes(label), `missing localized zh label: ${label}`);
+  }
+  assert.ok(!expandedHtml.includes('>Expand all<'));
+  assert.ok(!expandedHtml.includes('>Hide sidebar<'));
+
+  const collapsedHtml = renderShell({
+    title: '课程',
+    lang: 'zh-CN',
+    nav: [{ label: '第一章', expanded: false, children: [{ label: '第一节', href: './s1/' }] }],
+    contentHtml: '<p>正文</p>',
+  });
+  assert.ok(collapsedHtml.includes('<span id="toggle-all-text">全部展开</span>'));
 });

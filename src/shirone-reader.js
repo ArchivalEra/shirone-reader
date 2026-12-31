@@ -12,6 +12,12 @@
       staleMessage: "Viewing a cached page{detail}; click refresh to update",
       showAnswers: "Show answers",
       hideAnswers: "Hide answers",
+      answerCount: "{n} items",
+      answerMenuLabel: "Answer display options",
+      answerHidden: "Hide all answers",
+      answerCollapsed: "Collapse all answers",
+      answerExpanded: "Expand all answers",
+      hueLabel: "Hue",
     },
     zh: {
       expandAll: "全部展开",
@@ -24,6 +30,12 @@
       staleMessage: "当前查看的是旧页面{detail}，点击右侧按钮刷新",
       showAnswers: "展开答案",
       hideAnswers: "隐藏答案",
+      answerCount: "{n}题",
+      answerMenuLabel: "答案显示选项",
+      answerHidden: "隐藏全部答案",
+      answerCollapsed: "收起全部答案",
+      answerExpanded: "展开全部答案",
+      hueLabel: "色相",
     },
     de: {
       expandAll: "Alle aufklappen",
@@ -36,6 +48,12 @@
       staleMessage: "Zwischengespeicherte Seite{detail}; zum Aktualisieren rechts klicken",
       showAnswers: "Antworten zeigen",
       hideAnswers: "Antworten verbergen",
+      answerCount: "{n} Aufgaben",
+      answerMenuLabel: "Antwortanzeige",
+      answerHidden: "Alle Antworten ausblenden",
+      answerCollapsed: "Alle Antworten zuklappen",
+      answerExpanded: "Alle Antworten aufklappen",
+      hueLabel: "Farbton",
     },
   };
 
@@ -109,14 +127,31 @@
   const IS_FULLSCREEN_TOOL = SHELL_MODE === "tool" && document.body?.getAttribute?.("data-tool-layout") === "fullscreen";
   const HAS_SHELL_DRAWER = !IS_FULLSCREEN_TOOL;
 
-  function prefKey(base) {
+  const SHARED_PREF_KEYS = new Set(["theme", "theme-hue", "font-size"]);
+
+  function sharedPrefKey(base) {
+    return `${STORAGE_PREFIX}:${base}`;
+  }
+
+  function scopedPrefKey(base) {
     return `${STORAGE_PREFIX}:${SHELL_MODE}:${base}`;
+  }
+
+  function prefKey(base) {
+    return SHARED_PREF_KEYS.has(base) ? sharedPrefKey(base) : scopedPrefKey(base);
   }
 
   function readPref(base, legacyKey) {
     try {
-      const scoped = localStorage.getItem(prefKey(base));
-      if (scoped !== null) return scoped;
+      if (SHARED_PREF_KEYS.has(base)) {
+        const shared = localStorage.getItem(sharedPrefKey(base));
+        if (shared !== null) return shared;
+        const scopedLegacy = localStorage.getItem(scopedPrefKey(base));
+        if (scopedLegacy !== null) return scopedLegacy;
+      } else {
+        const scoped = localStorage.getItem(scopedPrefKey(base));
+        if (scoped !== null) return scoped;
+      }
       if (legacyKey) return localStorage.getItem(legacyKey);
     } catch (_e) { /* privacy mode */ }
     return null;
@@ -131,7 +166,8 @@
   function removePref(base, legacyKey) {
     try {
       localStorage.removeItem(prefKey(base));
-      if (IS_ARTICLE && legacyKey) localStorage.removeItem(legacyKey);
+      if (SHARED_PREF_KEYS.has(base)) localStorage.removeItem(scopedPrefKey(base));
+      if (legacyKey) localStorage.removeItem(legacyKey);
     } catch (_e) { /* privacy mode */ }
   }
 
@@ -429,6 +465,7 @@
         } else applyExpandAll();
       });
     }
+    updateToggleAllButtonState();
   }
   initNavGroups();
 
@@ -576,7 +613,7 @@
       const val = parseInt(hue, 10);
       document.documentElement.style.setProperty("--hue", val);
       document.documentElement.style.setProperty("--primary-h", val);
-      if (hueBadge) hueBadge.textContent = `Hue ${val}°`;
+      if (hueBadge) hueBadge.textContent = `${READER_MSG.hueLabel} ${val}°`;
       if (hueSlider) hueSlider.value = val;
       swatchButtons.forEach(btn => {
         btn.classList.toggle("active", parseInt(btn.getAttribute("data-hue"), 10) === val);
@@ -727,10 +764,8 @@
     if (resetBtn) {
       resetBtn.addEventListener("click", () => {
         removePref("theme-hue", "theme-hue");
-        if (!IS_ARTICLE && readPref("theme-hue", "theme-hue") !== null) writePref("theme-hue", DEFAULT_HUE);
         applyHue(DEFAULT_HUE, false);
         removePref("font-size", FONT_KEY);
-        if (!IS_ARTICLE && readPref("font-size", FONT_KEY) !== null) writePref("font-size", FONT_DEFAULT);
         applyFontSize(FONT_DEFAULT, false);
         if (IS_ARTICLE) {
           removePref("reading-width");
@@ -744,6 +779,49 @@
     }
   }
   initFontAndReset();
+
+  function initStorageSync() {
+    window.addEventListener("storage", (e) => {
+      const k = e?.key;
+      if (!k) return;
+      if (k === sharedPrefKey("theme") || k === "theme") {
+        applyThemeAttrs(resolveInitialTheme());
+        syncThemeButtons();
+        if (IS_ARTICLE && typeof updateAllImageContrast === "function") updateAllImageContrast();
+        return;
+      }
+      if (k === sharedPrefKey("theme-hue") || k === "theme-hue") {
+        const savedHue = readPref("theme-hue", "theme-hue");
+        applyHue(savedHue !== null ? savedHue : DEFAULT_HUE, false);
+        return;
+      }
+      if (k === sharedPrefKey("font-size") || k === FONT_KEY) {
+        const savedFont = readPref("font-size", FONT_KEY);
+        applyFontSize(savedFont !== null ? savedFont : FONT_DEFAULT, false);
+        return;
+      }
+      if (k === scopedPrefKey("sidebar-width") || k === "shirone-sidebar-width") {
+        if (window.innerWidth > 860 && e.newValue) {
+          const num = parseInt(e.newValue, 10);
+          if (!isNaN(num) && num >= 240 && num <= 580) {
+            document.documentElement.style.setProperty("--sidebar-width", num + "px");
+          }
+        }
+        return;
+      }
+      if (!IS_ARTICLE) return;
+      if (k === scopedPrefKey("reading-width")) {
+        const w = e.newValue && READING_WIDTH_SET.has(e.newValue) ? e.newValue : "default";
+        document.documentElement.setAttribute("data-reading-width", w);
+        syncLayoutPrefButtons();
+      } else if (k === scopedPrefKey("hide-sidebar")) {
+        setBooleanLayoutPref("hide-sidebar", e.newValue === "1", false);
+      } else if (k === scopedPrefKey("hide-toc")) {
+        setBooleanLayoutPref("hide-toc", e.newValue === "1", false);
+      }
+    });
+  }
+  initStorageSync();
 
   // Table of Contents ScrollSpy + Click-Jump Follow
   // SPA 换页钩子（2026-10-17）：tocLinks/headings 换页后要重扫。
@@ -1069,39 +1147,139 @@
       .filter((el) => !el.closest?.(".not-content"));
   }
 
+  const ANSWER_STATES = new Set(["hidden", "collapsed", "expanded"]);
+
+  function getAnswerState(answers) {
+    if (document.documentElement.classList?.contains?.("answers-hidden")) return "hidden";
+    if (answers.length > 0 && answers.every((el) => Boolean(el.open))) return "expanded";
+    return "collapsed";
+  }
+
+  function closeAnswerMenu() {
+    const menu = document.getElementById("answer-menu");
+    const menuBtn = document.getElementById("answer-menu-btn");
+    if (menu) menu.hidden = true;
+    if (menuBtn) menuBtn.setAttribute("aria-expanded", "false");
+  }
+
   function syncAnswerToggleButton() {
     const btn = document.getElementById("answer-toggle-btn");
-    if (!btn) return;
+    const control = document.getElementById("answer-control");
+    if (!btn && !control) return;
     const answers = getAnswerDetails();
+    const countEl = document.getElementById("answer-toggle-count");
+    const menuItems = document.querySelectorAll("[data-answer-state]");
     if (answers.length === 0) {
-      btn.hidden = true;
-      btn.setAttribute("aria-hidden", "true");
-      btn.setAttribute("aria-pressed", "false");
+      if (control) {
+        control.hidden = true;
+        control.setAttribute("aria-hidden", "true");
+      }
+      if (btn) {
+        btn.hidden = true;
+        btn.setAttribute("aria-hidden", "true");
+        btn.setAttribute("aria-pressed", "false");
+      }
+      closeAnswerMenu();
       return;
     }
-    btn.hidden = false;
-    btn.removeAttribute("aria-hidden");
-    const allOpen = answers.every((el) => Boolean(el.open));
-    btn.setAttribute("aria-pressed", allOpen ? "true" : "false");
-    btn.setAttribute("aria-label", allOpen ? READER_MSG.hideAnswers : READER_MSG.showAnswers);
-    btn.classList.toggle("active", allOpen);
+    const state = getAnswerState(answers);
+    if (control) {
+      control.hidden = false;
+      control.removeAttribute("aria-hidden");
+      control.setAttribute("data-answer-state-current", state);
+    }
+    if (countEl) {
+      countEl.textContent = READER_MSG.answerCount.replace("{n}", String(answers.length));
+    }
+    if (btn) {
+      btn.hidden = false;
+      btn.removeAttribute("aria-hidden");
+      const isExpanded = state === "expanded";
+      btn.setAttribute("aria-pressed", isExpanded ? "true" : "false");
+      btn.setAttribute("aria-label", isExpanded ? READER_MSG.hideAnswers : READER_MSG.showAnswers);
+      btn.classList.toggle("active", isExpanded);
+    }
+    menuItems.forEach((item) => {
+      const target = item.getAttribute("data-answer-state");
+      if (!target) return;
+      const checked = target === state;
+      item.setAttribute("aria-checked", checked ? "true" : "false");
+      item.classList.toggle("active", checked);
+    });
+  }
+
+  function setAnswerState(next) {
+    if (!IS_ARTICLE || !ANSWER_STATES.has(next)) return;
+    const answers = getAnswerDetails();
+    if (next === "hidden") {
+      document.documentElement.classList?.add?.("answers-hidden");
+      answers.forEach((el) => { el.open = false; });
+    } else {
+      document.documentElement.classList?.remove?.("answers-hidden");
+      const shouldOpen = next === "expanded";
+      answers.forEach((el) => { el.open = shouldOpen; });
+    }
+    syncAnswerToggleButton();
+    syncTocHighlight();
+    scheduleInlineMathOverflow();
   }
 
   function initAnswerToggle() {
     if (!IS_ARTICLE) return;
     const btn = document.getElementById("answer-toggle-btn");
-    if (!btn) return;
+    const control = document.getElementById("answer-control");
+    const menuBtn = document.getElementById("answer-menu-btn");
+    const menu = document.getElementById("answer-menu");
+    if (!btn && !control) return;
     syncAnswerToggleButton();
-    btn.addEventListener("click", () => {
-      const answers = getAnswerDetails();
-      if (answers.length === 0) return;
-      const shouldOpen = answers.some((el) => !el.open);
-      answers.forEach((el) => { el.open = shouldOpen; });
-      syncAnswerToggleButton();
-      syncTocHighlight();
-      scheduleInlineMathOverflow();
-    });
+    if (btn) {
+      btn.addEventListener("click", (e) => {
+        e?.stopPropagation?.();
+        const answers = getAnswerDetails();
+        if (answers.length === 0) return;
+        const cur = getAnswerState(answers);
+        setAnswerState(cur === "expanded" ? "collapsed" : "expanded");
+      });
+    }
+    if (menuBtn && menu) {
+      menuBtn.addEventListener("click", (e) => {
+        e?.stopPropagation?.();
+        const willOpen = Boolean(menu.hidden);
+        if (willOpen) {
+          const pp = document.getElementById("palette-popover");
+          const pt = document.getElementById("palette-toggle");
+          if (pp) pp.classList.remove("open");
+          if (pt) pt.setAttribute("aria-expanded", "false");
+        }
+        menu.hidden = !willOpen;
+        menuBtn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+      });
+      menu.addEventListener("click", (e) => e?.stopPropagation?.());
+      document.querySelectorAll("[data-answer-state]").forEach((item) => {
+        item.addEventListener("click", (e) => {
+          e?.stopPropagation?.();
+          const state = item.getAttribute("data-answer-state");
+          setAnswerState(state);
+          closeAnswerMenu();
+        });
+      });
+      document.addEventListener("click", closeAnswerMenu);
+      window.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && !menu.hidden) {
+          closeAnswerMenu();
+          menuBtn.focus?.();
+        }
+      });
+    }
+    const paletteBtn = document.getElementById("palette-toggle");
+    if (paletteBtn) paletteBtn.addEventListener("click", closeAnswerMenu);
     document.addEventListener("toggle", syncAnswerToggleButton, true);
+    window.__readerAnswers = {
+      getState: () => getAnswerState(getAnswerDetails()),
+      setState: setAnswerState,
+      sync: syncAnswerToggleButton,
+      count: () => getAnswerDetails().length,
+    };
   }
   initAnswerToggle();
 

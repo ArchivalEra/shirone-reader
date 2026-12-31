@@ -351,6 +351,8 @@ test('CSS paper presets pair data-mode/color-scheme, scope content-visibility to
   assert.match(CORE_CSS, /html\[prefs-ready\]\[data-hide-toc="1"\]/);
   assert.match(CORE_CSS, /body\[data-shell-mode="tool"\]\[data-tool-layout="fullscreen"\]/);
   assert.match(CORE_CSS, /:not\(\.not-content,\s*\.not-content \*\)/);
+  assert.match(CORE_CSS, /@media \(prefers-reduced-motion: no-preference\)\s*\{\s*@view-transition\s*\{\s*navigation:\s*auto;\s*\}\s*\}/);
+  assert.match(CORE_CSS, /\.m3-top-app-bar\s*\{[\s\S]*view-transition-name:\s*site-topbar;/);
 
   // content-visibility: auto must ONLY appear inside @media screen
   const screenIdx = CORE_CSS.indexOf('@media screen {');
@@ -359,13 +361,14 @@ test('CSS paper presets pair data-mode/color-scheme, scope content-visibility to
   assert.equal(CORE_CSS.indexOf('content-visibility: auto', cvIdx + 1), -1);
 });
 
-test('article and tool modes separate localStorage keys, sync data-theme/data-mode, and gate prefs-ready', () => {
+test('theme/hue/font-size share site-wide keys while layout prefs stay mode-scoped with prefs-ready gating', () => {
   const shared = {
-    'shirone:article:theme': 'cream',
+    'shirone:theme': 'cream',
+    'shirone:theme-hue': '155',
+    'shirone:font-size': '18',
     'shirone:article:reading-width': 'wide',
     'shirone:article:hide-sidebar': '1',
     'shirone:article:hide-toc': '1',
-    'shirone:tool:theme': 'dark',
   };
   const art = makePrefsEnv({ shellMode: 'article', storage: shared });
   assert.equal(art.attrs['data-theme'], 'cream');
@@ -374,26 +377,32 @@ test('article and tool modes separate localStorage keys, sync data-theme/data-mo
   assert.equal(art.attrs['data-hide-sidebar'], '1');
   assert.equal(art.attrs['data-hide-toc'], '1');
   assert.equal(art.attrs['prefs-ready'], '');
+  assert.equal(art.win.__readerPrefs.key('theme'), 'shirone:theme');
+  assert.equal(art.win.__readerPrefs.key('reading-width'), 'shirone:article:reading-width');
+
   art.win.__readerPrefs.setTheme('green');
   assert.equal(art.attrs['data-theme'], 'green');
   assert.equal(art.attrs['data-mode'], 'light');
-  assert.equal(art.store['shirone:article:theme'], 'green');
-  assert.equal(art.store['shirone:tool:theme'], 'dark');
+  assert.equal(art.store['shirone:theme'], 'green');
 
+  // Tool mode shares theme/hue/font-size across MPA navigation but stays isolated from article layout prefs
   const tool = makePrefsEnv({ shellMode: 'tool', storage: art.store });
-  assert.equal(tool.attrs['data-theme'], 'dark');
-  assert.equal(tool.attrs['data-mode'], 'dark');
+  assert.equal(tool.attrs['data-theme'], 'green');
+  assert.equal(tool.attrs['data-mode'], 'light');
+  assert.equal(tool.win.__readerPrefs.get('theme-hue', 'theme-hue'), '155');
+  assert.equal(tool.win.__readerPrefs.get('font-size', 'site-font-size'), '18');
   assert.equal(tool.attrs['data-reading-width'], undefined);
   assert.equal(tool.attrs['data-hide-sidebar'], undefined);
   assert.equal(tool.attrs['data-hide-toc'], undefined);
   assert.equal(tool.attrs['prefs-ready'], '');
+  assert.equal(tool.win.__readerPrefs.key('sidebar-width'), 'shirone:tool:sidebar-width');
+
   tool.win.__readerPrefs.setTheme('gray');
   assert.equal(tool.attrs['data-theme'], 'gray');
   assert.equal(tool.attrs['data-mode'], 'light');
-  assert.equal(tool.store['shirone:tool:theme'], 'gray');
-  assert.equal(tool.store['shirone:article:theme'], 'green');
+  assert.equal(tool.store['shirone:theme'], 'gray');
 
-  // Legacy key fallback works in tool mode too without clobbering article keys
+  // Legacy key fallback works in tool mode too without clobbering site-wide keys until written
   const legacyTool = makePrefsEnv({
     shellMode: 'tool',
     storage: { theme: 'dark', 'theme-hue': '155', 'site-font-size': '19' },
@@ -403,8 +412,66 @@ test('article and tool modes separate localStorage keys, sync data-theme/data-mo
   assert.equal(legacyTool.win.__readerPrefs.get('theme-hue', 'theme-hue'), '155');
   assert.equal(legacyTool.win.__readerPrefs.get('font-size', 'site-font-size'), '19');
   legacyTool.win.__readerPrefs.setTheme('cream');
-  assert.equal(legacyTool.store['shirone:tool:theme'], 'cream');
+  assert.equal(legacyTool.store['shirone:theme'], 'cream');
   assert.equal(legacyTool.store.theme, 'dark');
+});
+
+test('cross-tab storage event syncs shared theme without writing back', () => {
+  const noop = () => {};
+  const attrs = {};
+  const winListeners = {};
+  const store = { 'shirone:theme': 'light' };
+  let writes = 0;
+  const docEl = {
+    lang: 'en',
+    style: { setProperty: noop, removeProperty: noop, getPropertyValue: () => '' },
+    setAttribute: (k, v) => { attrs[k] = String(v); },
+    getAttribute: (k) => attrs[k] ?? '',
+    removeAttribute: (k) => { delete attrs[k]; },
+    classList: { toggle: noop, add: noop, remove: noop, contains: () => false },
+  };
+  const doc = {
+    documentElement: docEl,
+    body: { classList: docEl.classList, style: docEl.style, getAttribute: () => 'article', addEventListener: noop },
+    head: { appendChild: noop },
+    readyState: 'complete',
+    visibilityState: 'visible',
+    activeElement: null,
+    getElementById: () => null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener: noop,
+  };
+  const win = {
+    SHIRONE_READER_CONFIG: {},
+    innerWidth: 1280,
+    scrollY: 0,
+    pageYOffset: 0,
+    location: { pathname: '/docs/', search: '', hash: '', reload: noop },
+    localStorage: { getItem: (k) => store[k] ?? null, setItem: () => { writes++; }, removeItem: noop },
+    sessionStorage: { getItem: () => null, setItem: noop, removeItem: noop },
+    matchMedia: () => ({ matches: false, addEventListener: noop }),
+    getComputedStyle: () => ({ getPropertyValue: () => '', backgroundColor: 'rgb(255, 255, 255)' }),
+    requestAnimationFrame: (fn) => fn(),
+    setTimeout: (fn) => { fn(); return 0; },
+    clearTimeout: noop,
+    scrollTo: noop,
+    addEventListener: (ev, fn) => { (winListeners[ev] ||= []).push(fn); },
+    document: doc,
+  };
+  win.window = win;
+  vm.runInContext(JS, vm.createContext({
+    ...win,
+    navigator: { clipboard: { writeText: async () => {} } },
+    Set, Array, Math, Number, String, Boolean, Object, Promise, Date, RegExp,
+    console: { error: noop, warn: noop, log: noop },
+  }));
+  assert.equal(attrs['data-theme'], 'light');
+  store['shirone:theme'] = 'cream';
+  (winListeners.storage || []).forEach((fn) => fn({ key: 'shirone:theme', newValue: 'cream' }));
+  assert.equal(attrs['data-theme'], 'cream');
+  assert.equal(attrs['data-mode'], 'light');
+  assert.equal(writes, 0);
 });
 
 test('Mode (data-theme-set) and Paper (data-paper-set) buttons stay in sync with no conflicting highlights', () => {
@@ -531,4 +598,257 @@ test('answer toggle button stays hidden without <details data-answer> and toggle
   assert.equal(ans1.open, false);
   assert.equal(ans2.open, false);
   assert.equal(lazyLink.media, 'all');
+});
+
+test('3-state answer split button switches hidden/collapsed/expanded, updates menuitemradio and html.answers-hidden', () => {
+  assert.match(CORE_CSS, /html\.answers-hidden \.article-content details\[data-answer\]:where\(:not\(\.not-content,\s*\.not-content \*\)\)/);
+
+  const mkEl = (initialAttrs = {}) => {
+    const classes = new Set();
+    const attrs = { ...initialAttrs };
+    const listeners = {};
+    return {
+      hidden: Boolean(initialAttrs.hidden),
+      textContent: '',
+      classList: {
+        toggle: (c, on) => { if (on === undefined) { classes.has(c) ? classes.delete(c) : classes.add(c); } else if (on) classes.add(c); else classes.delete(c); return classes.has(c); },
+        add: (c) => classes.add(c),
+        remove: (c) => classes.delete(c),
+        contains: (c) => classes.has(c),
+      },
+      setAttribute: (k, v) => { attrs[k] = String(v); },
+      getAttribute: (k) => attrs[k] ?? '',
+      removeAttribute: (k) => { delete attrs[k]; },
+      addEventListener: (ev, fn) => { (listeners[ev] ||= []).push(fn); },
+      click: () => (listeners.click || []).forEach((fn) => fn({ stopPropagation: () => {} })),
+      focused: false,
+      focus() { this.focused = true; },
+    };
+  };
+
+  const noop = () => {};
+  const docEl = mkEl();
+  docEl.lang = 'zh';
+  docEl.style = { setProperty: noop, removeProperty: noop, getPropertyValue: () => '' };
+  const control = mkEl({ hidden: true });
+  const mainBtn = mkEl({ hidden: true, 'aria-pressed': 'false' });
+  const countEl = mkEl();
+  const menuBtn = mkEl({ 'aria-expanded': 'false' });
+  const menu = mkEl({ hidden: true });
+  const itemHidden = mkEl({ 'data-answer-state': 'hidden', 'aria-checked': 'false' });
+  const itemCollapsed = mkEl({ 'data-answer-state': 'collapsed', 'aria-checked': 'true' });
+  const itemExpanded = mkEl({ 'data-answer-state': 'expanded', 'aria-checked': 'false' });
+  const menuItems = [itemHidden, itemCollapsed, itemExpanded];
+  const ans1 = { open: false, closest: () => null };
+  const ans2 = { open: false, closest: () => null };
+  const byId = {
+    'answer-control': control,
+    'answer-toggle-btn': mainBtn,
+    'answer-toggle-count': countEl,
+    'answer-menu-btn': menuBtn,
+    'answer-menu': menu,
+  };
+  const winListeners = {};
+  const doc = {
+    documentElement: docEl,
+    body: { classList: mkEl().classList, style: { setProperty: noop }, getAttribute: () => 'article', addEventListener: noop },
+    head: { appendChild: noop },
+    readyState: 'complete',
+    visibilityState: 'visible',
+    activeElement: null,
+    getElementById: (id) => byId[id] || null,
+    querySelector: () => null,
+    querySelectorAll: (sel) => {
+      if (sel === '.article-content details[data-answer]') return [ans1, ans2];
+      if (sel === '[data-answer-state]') return menuItems;
+      return [];
+    },
+    addEventListener: noop,
+  };
+  const win = {
+    SHIRONE_READER_CONFIG: { lang: 'zh' },
+    innerWidth: 1280,
+    scrollY: 0,
+    pageYOffset: 0,
+    location: { pathname: '/docs/l38/', search: '', hash: '', reload: noop },
+    localStorage: { getItem: () => null, setItem: noop, removeItem: noop },
+    sessionStorage: { getItem: () => null, setItem: noop, removeItem: noop },
+    matchMedia: () => ({ matches: false, addEventListener: noop }),
+    getComputedStyle: () => ({ getPropertyValue: () => '', backgroundColor: 'rgb(255, 255, 255)' }),
+    requestAnimationFrame: (fn) => fn(),
+    setTimeout: (fn) => { fn(); return 0; },
+    clearTimeout: noop,
+    scrollTo: noop,
+    addEventListener: (ev, fn) => { (winListeners[ev] ||= []).push(fn); },
+    document: doc,
+  };
+  win.window = win;
+  const ctx = vm.createContext({
+    ...win,
+    navigator: { clipboard: { writeText: async () => {} } },
+    Set, Array, Math, Number, String, Boolean, Object, Promise, Date, RegExp,
+    console: { error: noop, warn: noop, log: noop },
+  });
+  vm.runInContext(JS, ctx);
+
+  assert.equal(control.hidden, false);
+  assert.equal(countEl.textContent, '2题');
+  assert.equal(control.getAttribute('data-answer-state-current'), 'collapsed');
+  assert.equal(itemCollapsed.getAttribute('aria-checked'), 'true');
+
+  // Open dropdown menu and select "hidden"
+  menuBtn.click();
+  assert.equal(menu.hidden, false);
+  assert.equal(menuBtn.getAttribute('aria-expanded'), 'true');
+  itemHidden.click();
+  assert.equal(menu.hidden, true);
+  assert.equal(docEl.classList.contains('answers-hidden'), true);
+  assert.equal(ans1.open, false);
+  assert.equal(ans2.open, false);
+  assert.equal(itemHidden.getAttribute('aria-checked'), 'true');
+  assert.equal(itemCollapsed.getAttribute('aria-checked'), 'false');
+  assert.equal(itemExpanded.getAttribute('aria-checked'), 'false');
+
+  // Clicking main button from "hidden" switches to "expanded" and clears answers-hidden
+  mainBtn.click();
+  assert.equal(docEl.classList.contains('answers-hidden'), false);
+  assert.equal(ans1.open, true);
+  assert.equal(ans2.open, true);
+  assert.equal(mainBtn.getAttribute('aria-pressed'), 'true');
+  assert.equal(itemExpanded.getAttribute('aria-checked'), 'true');
+
+  // Clicking main button again collapses all
+  mainBtn.click();
+  assert.equal(ans1.open, false);
+  assert.equal(ans2.open, false);
+  assert.equal(itemCollapsed.getAttribute('aria-checked'), 'true');
+
+  // Escape closes open menu and returns focus to caret
+  menuBtn.click();
+  assert.equal(menu.hidden, false);
+  (winListeners.keydown || []).forEach((fn) => fn({ key: 'Escape' }));
+  assert.equal(menu.hidden, true);
+  assert.equal(menuBtn.focused, true);
+});
+
+test('tables remove default dark edge shadows, support .t-fit, expose --sr-* tokens, and use zero-specificity :where() defaults', () => {
+  assert.ok(!CORE_CSS.includes('rgba(0,0,0,.12)'), 'default table scroll container must not hardcode dark edge shadows');
+  assert.match(CORE_CSS, /\.table-scroll-container\.t-fit\s*\{[\s\S]*width:\s*fit-content;[\s\S]*margin-inline:\s*auto;/);
+  assert.match(CORE_CSS, /\.table-scroll-container\.t-balanced table[\s\S]*table-layout:\s*fixed;/);
+  assert.match(CORE_CSS, /\.table-scroll-container\.has-scroll-hint\s*\{/);
+  assert.doesNotMatch(CORE_CSS, /auto-fit|auto-fill/, 'fixed grids avoid 3+1 orphan rows on 4-item controls');
+
+  const tokens = [
+    '--sr-table-bg',
+    '--sr-table-header-bg',
+    '--sr-table-border',
+    '--sr-table-radius',
+    '--sr-table-font-size',
+    '--sr-table-pad-y',
+    '--sr-table-pad-x',
+    '--sr-table-width',
+    '--sr-table-scroll-edge',
+    '--sr-blockquote-bg',
+    '--sr-blockquote-border',
+    '--sr-blockquote-pad-y',
+    '--sr-blockquote-pad-x',
+    '--sr-blockquote-gap',
+    '--sr-code-bg',
+    '--sr-code-font-size',
+    '--sr-code-pad-y',
+    '--sr-code-pad-x',
+    '--sr-badge-font-size',
+    '--sr-badge-pad-y',
+    '--sr-badge-pad-x',
+    '--sr-disclosure-gap',
+  ];
+  for (const tok of tokens) {
+    assert.ok(CORE_CSS.includes(`${tok}:`), `missing CSS token ${tok}`);
+  }
+
+  for (const tag of ['table', 'th', 'td', 'blockquote', 'pre', 'code']) {
+    assert.match(CORE_CSS, new RegExp(`:where\\(\\.article-content ${tag}:not\\(\\.not-content,\\s*\\.not-content \\*\\)\\)`));
+  }
+});
+
+test('inline .sr-pill and .sr-em primitives use :where(), paper/dark tokens, print fallback, and font split vars', () => {
+  for (const tok of ['--sr-font-latin', '--sr-font-cjk', '--sr-pill-bg', '--sr-pill-fg', '--sr-pill-border', '--sr-pill-radius', '--sr-pill-pad', '--sr-pill-size']) {
+    assert.ok(CORE_CSS.includes(`${tok}:`), `missing CSS token ${tok}`);
+  }
+  assert.match(CORE_CSS, /--font-sans:\s*var\(--sr-font-latin\),\s*var\(--sr-font-cjk\)/);
+  assert.match(CORE_CSS, /:where\(\.sr-pill\)/);
+  for (const v of ['is-tip', 'is-warn', 'is-danger', 'is-accent', 'is-ok', 'is-muted']) {
+    assert.match(CORE_CSS, new RegExp(`:where\\(\\.sr-pill\\.${v}\\)`));
+  }
+  assert.match(CORE_CSS, /:where\(\.sr-em\)/);
+  for (const v of ['is-danger', 'is-accent', 'is-warn', 'is-ok', 'is-muted']) {
+    assert.match(CORE_CSS, new RegExp(`:where\\(\\.sr-em\\.${v}\\)`));
+  }
+  assert.match(CORE_CSS, /@media print\s*\{[\s\S]*:where\(\.sr-pill\)[\s\S]*background:\s*#f2f2f2;/);
+});
+
+test('initNavGroups syncs localized #toggle-all-text immediately on initial load before any click', () => {
+  const runWithGroups = (groups, lang) => {
+    const noop = () => {};
+    const toggleAllBtn = { addEventListener: noop };
+    const toggleAllText = { textContent: 'Expand all' };
+    const hueBadge = { textContent: 'Hue 248°' };
+    const docEl = {
+      lang,
+      style: { setProperty: noop, removeProperty: noop, getPropertyValue: () => '' },
+      setAttribute: noop,
+      getAttribute: () => '',
+      removeAttribute: noop,
+      classList: { toggle: noop, add: noop, remove: noop, contains: () => false },
+    };
+    const doc = {
+      documentElement: docEl,
+      body: { classList: docEl.classList, style: docEl.style, getAttribute: () => 'article', addEventListener: noop },
+      head: { appendChild: noop },
+      readyState: 'complete',
+      visibilityState: 'visible',
+      activeElement: null,
+      getElementById: (id) => {
+        if (id === 'toggle-all-groups-btn') return toggleAllBtn;
+        if (id === 'toggle-all-text') return toggleAllText;
+        if (id === 'palette-hue-badge') return hueBadge;
+        return null;
+      },
+      querySelector: () => null,
+      querySelectorAll: (sel) => (sel === '.drawer-nav-group' ? groups : []),
+      addEventListener: noop,
+    };
+    const win = {
+      SHIRONE_READER_CONFIG: { lang },
+      innerWidth: 1280,
+      scrollY: 0,
+      pageYOffset: 0,
+      location: { pathname: '/docs/', search: '', hash: '', reload: noop },
+      localStorage: { getItem: () => null, setItem: noop, removeItem: noop },
+      sessionStorage: { getItem: () => null, setItem: noop, removeItem: noop },
+      matchMedia: () => ({ matches: false, addEventListener: noop }),
+      getComputedStyle: () => ({ getPropertyValue: () => '', backgroundColor: 'rgb(255, 255, 255)' }),
+      requestAnimationFrame: (fn) => fn(),
+      setTimeout: (fn) => { fn(); return 0; },
+      clearTimeout: noop,
+      scrollTo: noop,
+      addEventListener: noop,
+      document: doc,
+    };
+    win.window = win;
+    vm.runInContext(JS, vm.createContext({
+      ...win,
+      navigator: { clipboard: { writeText: async () => {} } },
+      Set, Array, Math, Number, String, Boolean, Object, Promise, Date, RegExp,
+      console: { error: noop, warn: noop, log: noop },
+    }));
+    return { toggleAllText: toggleAllText.textContent, hueBadge: hueBadge.textContent };
+  };
+
+  const expanded = runWithGroups([{ classList: { contains: (c) => c === 'expanded' } }], 'zh-CN');
+  assert.equal(expanded.toggleAllText, '全部收起');
+  assert.equal(expanded.hueBadge, '色相 248°');
+
+  const collapsed = runWithGroups([{ classList: { contains: () => false } }], 'zh-CN');
+  assert.equal(collapsed.toggleAllText, '全部展开');
 });
